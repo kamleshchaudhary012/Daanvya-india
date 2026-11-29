@@ -1,27 +1,24 @@
-# Virtual Environment
+# Virtual Environment & Cache
 env_daan/
-venv/
-.venv/
-
-# Environment variables
-.env
-.env.local
-
-# Python bytecode / caches
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
 
-# Database
+# Environment & Secrets (.env.example push thashe, .env nahi thay)
+.env
+.env.local
+.env.*.local
+
+# Database & Backups
 db.sqlite3
-db.sqlite3-journal
+*.sql
+*.json
+!**/fixtures/*.json
 
-# Media and Static Files
+# Media, Scratch & Mac Files
 media/
-staticfiles/
-
-# OS / IDE files
+scratch/
 .DS_Store
-.vscode/
-.idea/
+
+# Audit Reports (.md files skip thashe, fakt README.md raheshe)
+*.md
+!README.md

@@ -11,6 +11,7 @@ from csr.views.company_views import (
     # Profile & Documents
     CompanyProfileMeView,
     CompanyVerificationDocumentView,
+    CompanyVerificationDocumentDownloadView,
     CompanyVerificationSubmitView,
     # Preferences
     CompanyPreferencesMeView,
@@ -47,6 +48,7 @@ urlpatterns = [
     # Profile & Verification Document (#1 - #4)
     path('profile/me/', CompanyProfileMeView.as_view(), name='csr-company-profile-me'),
     path('profile/verification-document/', CompanyVerificationDocumentView.as_view(), name='csr-company-verification-doc'),
+    path('profile/verification-document/download/', CompanyVerificationDocumentDownloadView.as_view(), name='csr-company-verification-doc-download'),
     path('profile/submit/', CompanyVerificationSubmitView.as_view(), name='csr-company-profile-submit'),
 
     # Preferences (#5 - #6)

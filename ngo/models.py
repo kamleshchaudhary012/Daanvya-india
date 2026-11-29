@@ -715,7 +715,7 @@ class NGOLegalInfo(models.Model):
         return True
 
     def save(self, *args, **kwargs):
-        """Normalize PAN to uppercase before saving."""
+        """Normalize statutory identifiers before saving."""
         if self.pan_number:
             self.pan_number = self.pan_number.strip().upper()
         if self.darpan_id:
@@ -724,20 +724,80 @@ class NGOLegalInfo(models.Model):
             self.registration_number = self.registration_number.strip()
         if self.csr_registration_number:
             self.csr_registration_number = self.csr_registration_number.strip().upper()
+        if self.twelve_a_number:
+            self.twelve_a_number = self.twelve_a_number.strip().upper()
+        if self.eighty_g_number:
+            self.eighty_g_number = self.eighty_g_number.strip().upper()
+        if self.fcra_number:
+            self.fcra_number = self.fcra_number.strip().upper()
+        if self.ten_23c_order_number:
+            self.ten_23c_order_number = self.ten_23c_order_number.strip().upper()
+        self.clean()
         super().save(*args, **kwargs)
 
     def clean(self):
         super().clean()
-        if self.has_12a and not self.twelve_a_number:
-            raise ValidationError({'twelve_a_number': _('12A number is required when has_12a is True.')})
-        if self.has_80g and not self.eighty_g_number:
-            raise ValidationError({'eighty_g_number': _('80G number is required when has_80g is True.')})
-        if self.has_fcra and not self.fcra_number:
-            raise ValidationError({'fcra_number': _('FCRA number is required when has_fcra is True.')})
-        if self.has_10_23c and not self.ten_23c_order_number:
-            raise ValidationError({'ten_23c_order_number': _('Section 10(23C) order number is required when has_10_23c is True.')})
+        today = timezone.now().date()
+        errors = {}
+
+        if self.has_12a:
+            if not self.twelve_a_number:
+                errors['twelve_a_number'] = _('12A number is required when has_12a is True.')
+            elif self.twelve_a_validity and self.twelve_a_validity < today:
+                errors['twelve_a_validity'] = _('12A certificate validity date cannot be in the past.')
+
+        if self.has_80g:
+            if not self.eighty_g_number:
+                errors['eighty_g_number'] = _('80G number is required when has_80g is True.')
+            elif self.eighty_g_validity and self.eighty_g_validity < today:
+                errors['eighty_g_validity'] = _('80G certificate validity date cannot be in the past.')
+
+        if self.has_fcra:
+            if not self.fcra_number:
+                errors['fcra_number'] = _('FCRA number is required when has_fcra is True.')
+            elif self.fcra_validity and self.fcra_validity < today:
+                errors['fcra_validity'] = _('FCRA certificate validity date cannot be in the past.')
+
+        if self.has_10_23c:
+            if not self.ten_23c_order_number:
+                errors['ten_23c_order_number'] = _('Section 10(23C) order number is required when has_10_23c is True.')
+            elif self.ten_23c_validity and self.ten_23c_validity < today:
+                errors['ten_23c_validity'] = _('Section 10(23C) validity date cannot be in the past.')
+
         if self.has_csr_1 and not self.csr_registration_number:
-            raise ValidationError({'csr_registration_number': _('CSR-1 registration number is required when has_csr_1 is True.')})
+            errors['csr_registration_number'] = _('CSR-1 registration number is required when has_csr_1 is True.')
+
+        # Cross-NGO Uniqueness validation for statutory identifiers
+        if self.csr_registration_number:
+            qs = NGOLegalInfo.objects.filter(csr_registration_number=self.csr_registration_number.strip().upper())
+            if self.pk:
+                qs = qs.exclude(pk=self.pk)
+            if qs.exists():
+                errors['csr_registration_number'] = _('This CSR-1 registration number is already registered to another NGO.')
+
+        if self.twelve_a_number:
+            qs = NGOLegalInfo.objects.filter(twelve_a_number=self.twelve_a_number.strip().upper())
+            if self.pk:
+                qs = qs.exclude(pk=self.pk)
+            if qs.exists():
+                errors['twelve_a_number'] = _('This 12A certificate number is already registered to another NGO.')
+
+        if self.eighty_g_number:
+            qs = NGOLegalInfo.objects.filter(eighty_g_number=self.eighty_g_number.strip().upper())
+            if self.pk:
+                qs = qs.exclude(pk=self.pk)
+            if qs.exists():
+                errors['eighty_g_number'] = _('This 80G certificate number is already registered to another NGO.')
+
+        if self.fcra_number:
+            qs = NGOLegalInfo.objects.filter(fcra_number=self.fcra_number.strip().upper())
+            if self.pk:
+                qs = qs.exclude(pk=self.pk)
+            if qs.exists():
+                errors['fcra_number'] = _('This FCRA registration number is already registered to another NGO.')
+
+        if errors:
+            raise ValidationError(errors)
 
 
 # ---------------------------------------------------------------------------
@@ -833,6 +893,41 @@ class NGOBankInfo(models.Model):
     def __str__(self):
         return f'{self.ngo.display_name} — {self.bank_name} (****{self.account_number[-4:]})'
 
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.account_holder_name and len(self.account_holder_name.strip()) < 3:
+            errors['account_holder_name'] = _('Account holder name must be at least 3 characters.')
+
+        if self.account_number and self.ifsc_code and not self.is_verified:
+            qs = NGOBankInfo.objects.filter(
+                account_number=self.account_number.strip(),
+                ifsc_code=self.ifsc_code.strip().upper(),
+            )
+            if self.pk:
+                qs = qs.exclude(pk=self.pk)
+            if qs.exists():
+                errors['account_number'] = _(
+                    'This bank account number and IFSC combination is already registered to another NGO. '
+                    'If your organisation is part of an institutional trust federation sharing a central treasury account, '
+                    'this requires manual compliance verification before it can be verified.'
+                )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if self.account_number:
+            self.account_number = self.account_number.strip()
+        if self.ifsc_code:
+            self.ifsc_code = self.ifsc_code.strip().upper()
+        if self.bank_name:
+            self.bank_name = self.bank_name.strip()
+        if self.account_holder_name:
+            self.account_holder_name = self.account_holder_name.strip()
+        self.clean()
+        super().save(*args, **kwargs)
+
     @property
     def masked_account_number(self):
         """Returns account number masked to last 4 digits. Safe for owner display."""
@@ -895,6 +990,13 @@ class NGODocument(models.Model):
         max_length=30,
         choices=DocumentType.choices,
         db_index=True,
+    )
+    financial_year = models.CharField(
+        max_length=20,
+        blank=True,
+        default='',
+        db_index=True,
+        help_text=_('Financial Year for audit reports (e.g. FY 2023-24, FY 2024-25, FY 2025-26).'),
     )
     file = models.FileField(
         upload_to=ngo_document_path,

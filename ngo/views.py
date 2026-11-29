@@ -65,7 +65,8 @@ from ngo.serializers import (
     NGODocumentSerializer,
     NGOVerificationHistorySerializer,
 )
-from ngo.permissions import IsNgoOwner
+from users.models import User
+from ngo.permissions import IsNgoOwner, IsNgoOwnerOrAdmin
 from ngo.services.submission_service import (
     submit_ngo_application,
     CompletenessError,
@@ -559,7 +560,14 @@ class NGODocumentListCreateView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        if profile.status not in (NGOProfile.Status.DRAFT, NGOProfile.Status.CORRECTION_REQUIRED):
+        # Document upload locking:
+        # In APPROVED status, only annual AUDITED_FINANCIALS updates are permitted.
+        # General statutory documents (Trust Deed, 80G, 12A, etc.) are strictly locked once approved.
+        is_audited_financials = request.data.get('document_type') == NGODocument.DocumentType.AUDITED_FINANCIALS
+        allowed_statuses = (NGOProfile.Status.DRAFT, NGOProfile.Status.CORRECTION_REQUIRED)
+        if profile.status == NGOProfile.Status.APPROVED and is_audited_financials:
+            pass
+        elif profile.status not in allowed_statuses:
             return Response(
                 {'detail': f'Document upload is locked in {profile.status} status.'},
                 status=status.HTTP_403_FORBIDDEN,
@@ -569,16 +577,20 @@ class NGODocumentListCreateView(APIView):
         if serializer.is_valid():
             uploaded_file = serializer.validated_data['file']
             doc_type = serializer.validated_data['document_type']
+            financial_year = serializer.validated_data.get('financial_year', '').strip()
             original_filename = uploaded_file.name
             file_size_bytes = uploaded_file.size
             mime_type = getattr(uploaded_file, 'content_type', 'application/octet-stream')
 
             # Find existing active document for versioning
-            existing_doc = NGODocument.objects.filter(
+            existing_doc_qs = NGODocument.objects.filter(
                 ngo=profile,
                 document_type=doc_type,
                 is_active=True,
-            ).first()
+            )
+            if doc_type == NGODocument.DocumentType.AUDITED_FINANCIALS and financial_year:
+                existing_doc_qs = existing_doc_qs.filter(financial_year=financial_year)
+            existing_doc = existing_doc_qs.first()
 
             with transaction.atomic():
                 if existing_doc:
@@ -646,26 +658,43 @@ class NGODocumentDetailView(APIView):
 class NGODocumentDownloadView(APIView):
     """
     GET /api/v1/ngo/documents/<uuid:pk>/download/ — Securely stream private document file.
+    Authorized for the owning NGO or platform administrators/inspectors.
     """
-    permission_classes = [IsAuthenticated, IsNgoOwner]
+    permission_classes = [IsAuthenticated, IsNgoOwnerOrAdmin]
 
     def get(self, request, pk):
-        profile = NGOProfile.objects.filter(user=request.user).first()
-        if not profile:
-            return Response({'detail': 'NGO profile not found.'}, status=status.HTTP_404_NOT_FOUND)
-
-        doc = NGODocument.objects.filter(ngo=profile, pk=pk).first()
+        doc = NGODocument.objects.filter(pk=pk).select_related('ngo', 'ngo__user').first()
         if not doc:
             return Response({'detail': 'Document record not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        if not doc.is_active:
-            return Response({'detail': 'Document is inactive.'}, status=status.HTTP_404_NOT_FOUND)
+        is_admin = (
+            getattr(request.user, 'role', None) == User.Role.ADMIN
+            or request.user.is_staff
+            or request.user.is_superuser
+        )
 
-        if not doc.file or not os.path.exists(doc.file.path):
+        if not is_admin:
+            if getattr(request.user, 'role', None) != User.Role.NGO or doc.ngo.user_id != request.user.id:
+                return Response(
+                    {'detail': 'Document record not found.'},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            if not doc.is_active:
+                return Response(
+                    {'detail': 'Document is inactive.'},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+        if not doc.file:
             return Response({'detail': 'File not found on server.'}, status=status.HTTP_404_NOT_FOUND)
 
-        mime_type = doc.mime_type or mimetypes.guess_type(doc.file.path)[0] or 'application/octet-stream'
-        response = FileResponse(open(doc.file.path, 'rb'), content_type=mime_type)
+        try:
+            file_handle = doc.file.open('rb')
+        except Exception:
+            return Response({'detail': 'File not found on server.'}, status=status.HTTP_404_NOT_FOUND)
+
+        mime_type = doc.mime_type or mimetypes.guess_type(doc.file.name)[0] or 'application/octet-stream'
+        response = FileResponse(file_handle, content_type=mime_type)
         response['Content-Disposition'] = f'inline; filename="{doc.original_filename}"'
         return response
 

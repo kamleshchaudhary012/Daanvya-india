@@ -72,12 +72,34 @@ def approve_company(admin_user, company_id: Any, review_notes: str = "") -> Comp
         if company.verification_status not in (
             CompanyVerificationStatus.PENDING_VERIFICATION,
             CompanyVerificationStatus.SUSPENDED,
-            CompanyVerificationStatus.DRAFT,
             CompanyVerificationStatus.CORRECTION_REQUIRED,
         ):
+            if company.verification_status == CompanyVerificationStatus.DRAFT:
+                raise CSRStateError(
+                    "Cannot approve company in DRAFT status. Company must complete and submit profile for verification.",
+                    code="company_draft_status",
+                )
             raise CSRStateError(
                 f"Cannot approve company in status '{company.verification_status}'.",
                 code="invalid_company_approval_state",
+            )
+
+        if not company.verification_document:
+            raise CSRValidationError(
+                "Company cannot be approved without an uploaded statutory verification document.",
+                code="missing_verification_document",
+            )
+
+        if not company.cin_number or not company.pan_number:
+            raise CSRValidationError(
+                "Company cannot be approved without valid CIN and PAN numbers.",
+                code="missing_statutory_identifiers",
+            )
+
+        if not company.legal_name or not company.registered_address:
+            raise CSRValidationError(
+                "Company cannot be approved without complete legal name and registered address.",
+                code="incomplete_company_profile",
             )
 
         old_status = company.verification_status

@@ -43,6 +43,7 @@ from campaigns.tax_receipt_service import (
     get_ngo_compliance_ledger_data,
     generate_form_10bd_csv,
 )
+from campaigns.tasks import send_receipt_email_task
 
 logger = logging.getLogger(__name__)
 
@@ -316,10 +317,10 @@ class DonorMonetaryDonationVerifyPaymentView(APIView):
                 raised_amount=F('raised_amount') + donation.amount
             )
 
-            # Post-Commit Automatic Receipt Email Hook (Phase 4.3.7)
+            # Post-Commit Automatic Receipt Email Hook via Celery Background Task (Phase 10)
             donation_id_str = str(donation.id)
             transaction.on_commit(
-                lambda: TaxReceiptService.send_receipt_email(donation_id_str, is_manual=False)
+                lambda: send_receipt_email_task.delay(donation_id_str, is_manual=False)
             )
 
         ngo = campaign.ngo
@@ -392,7 +393,7 @@ def _serve_receipt_pdf_response(donation: MonetaryDonation):
         last_downloaded_at=timezone.now(),
     )
 
-    filename = f"DaanGives_Receipt_{receipt.receipt_number}.pdf"
+    filename = f"Daanvya_Receipt_{receipt.receipt_number}.pdf"
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     response['Cache-Control'] = 'private, no-store'
@@ -479,7 +480,7 @@ def _serve_form_10be_pdf_response(certificate: Form10BECertificate):
     )
 
     safe_cert_no = re.sub(r'[^A-Za-z0-9_\-\.]', '_', str(certificate.certificate_number))
-    filename = f"DaanGives_Form10BE_{safe_cert_no}.pdf"
+    filename = f"Daanvya_Form10BE_{safe_cert_no}.pdf"
 
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
@@ -919,10 +920,10 @@ class RazorpayWebhookView(APIView):
                                 raised_amount=F('raised_amount') + donation.amount
                             )
 
-                            # Post-Commit Automatic Receipt Email Hook (Phase 4.3.7)
+                            # Post-Commit Automatic Receipt Email Hook via Celery Background Task (Phase 10)
                             donation_id_str = str(donation.id)
                             transaction.on_commit(
-                                lambda: TaxReceiptService.send_receipt_email(donation_id_str, is_manual=False)
+                                lambda: send_receipt_email_task.delay(donation_id_str, is_manual=False)
                             )
                     except (PaymentTransaction.DoesNotExist, MonetaryDonation.DoesNotExist):
                         pass

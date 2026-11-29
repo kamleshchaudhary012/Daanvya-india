@@ -40,6 +40,7 @@ from csr.models import (
     BeneficiaryDemographic,
     CSRSupportType,
 )
+from projects.models import Project, ProjectStatus, ProjectCategory, ProjectSubcategory
 from csr.tests.helpers import (
     make_user,
     make_company_profile,
@@ -443,6 +444,161 @@ class CSRCompanyAPITests(APITestCase):
         response = self.client.post(f'/api/v1/csr/support-requests/{self.support_req_a.id}/withdraw/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['status'], "WITHDRAWN")
+
+    def test_post_support_request_for_verified_project_success(self):
+        """POST /api/v1/csr/support-requests/ succeeds for a verified Project using project_id."""
+        project = Project.objects.create(
+            title="Clean Drinking Water Initiative",
+            short_summary="Installation of solar powered water purifiers.",
+            description="Providing safe potable water to 500 rural households.",
+            posted_by=self.ngo_user,
+            organization=self.ngo,
+            category=ProjectCategory.AGRICULTURE,
+            subcategory=ProjectSubcategory.WATER_HARVESTING,
+            location_state="Maharashtra",
+            location_district="Pune",
+            location_village="Khed",
+            estimated_cost=Decimal("250000.00"),
+            required_csr_funding=Decimal("250000.00"),
+            timeline_months=6,
+            status=ProjectStatus.VERIFIED,
+        )
+
+        self.client.force_authenticate(user=self.company_user_a)
+        payload = {
+            "project_id": str(project.id),
+            "proposed_funding": "250000.00",
+            "support_type": CSRSupportType.FINANCIAL_GRANT,
+            "spoc_name": "Mukesh Ambani",
+            "spoc_email": "csr_spoc_a@reliance.com",
+            "spoc_phone": "+919876543210",
+            "message": "We would like to fund this verified village water project.",
+        }
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post('/api/v1/csr/support-requests/', data=payload, format='json')
+            self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+            self.assertEqual(response.data['status'], "PENDING_NGO_REVIEW")
+            self.assertEqual(response.data['project_id'], str(project.id))
+            self.assertEqual(response.data['requirement_title'], project.title)
+
+        # Verify CSRRequirement was created linking to this project
+        req = CSRRequirement.objects.filter(project=project).first()
+        self.assertIsNotNone(req)
+        self.assertEqual(req.status, CSRRequirementStatus.OPEN_FOR_CSR)
+        self.assertEqual(req.ngo, self.ngo)
+
+        # Verify notification sent to NGO
+        self.assertTrue(len(mail.outbox) > 0)
+        self.assertIn("director@pratham.org", mail.outbox[-1].to)
+
+    def test_post_support_request_for_project_via_requirement_field_backward_compatibility(self):
+        """POST /api/v1/csr/support-requests/ succeeds when Project UUID is passed in requirement field."""
+        project = Project.objects.create(
+            title="Digital Classroom Setup",
+            short_summary="Smart class setup for rural primary school.",
+            description="Equipping school with tablets and solar power.",
+            posted_by=self.ngo_user,
+            organization=self.ngo,
+            category=ProjectCategory.EDUCATION,
+            subcategory=ProjectSubcategory.DIGITAL_STEM_EDUCATION,
+            location_state="Maharashtra",
+            location_district="Nashik",
+            estimated_cost=Decimal("150000.00"),
+            required_csr_funding=Decimal("150000.00"),
+            timeline_months=4,
+            status=ProjectStatus.VERIFIED,
+        )
+
+        self.client.force_authenticate(user=self.company_user_a)
+        payload = {
+            "requirement": str(project.id),
+            "proposed_funding": "150000.00",
+            "support_type": CSRSupportType.FINANCIAL_GRANT,
+            "spoc_name": "Mukesh Ambani",
+            "spoc_email": "csr_spoc_a@reliance.com",
+            "spoc_phone": "+919876543210",
+            "message": "Funding smart classes in Nashik.",
+        }
+        response = self.client.post('/api/v1/csr/support-requests/', data=payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['project_id'], str(project.id))
+
+    def test_post_support_request_nonexistent_project_returns_404(self):
+        """POST /api/v1/csr/support-requests/ with nonexistent project UUID returns 404 with friendly message."""
+        self.client.force_authenticate(user=self.company_user_a)
+        payload = {
+            "project_id": str(uuid.uuid4()),
+            "proposed_funding": "50000.00",
+            "support_type": CSRSupportType.FINANCIAL_GRANT,
+            "spoc_name": "Mukesh Ambani",
+            "spoc_email": "csr_spoc_a@reliance.com",
+            "spoc_phone": "+919876543210",
+            "message": "Test non-existent project.",
+        }
+        response = self.client.post('/api/v1/csr/support-requests/', data=payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertIn("unavailable", response.data['detail'].lower())
+
+    def test_post_support_request_unverified_project_returns_400(self):
+        """POST /api/v1/csr/support-requests/ for DRAFT or UNVERIFIED project returns 400."""
+        project = Project.objects.create(
+            title="Unverified Draft Project",
+            short_summary="Pending verification by admin.",
+            description="Not yet approved.",
+            posted_by=self.ngo_user,
+            organization=self.ngo,
+            location_state="Rajasthan",
+            location_district="Jaipur",
+            estimated_cost=Decimal("75000.00"),
+            status=ProjectStatus.DRAFT,
+        )
+
+        self.client.force_authenticate(user=self.company_user_a)
+        payload = {
+            "project_id": str(project.id),
+            "proposed_funding": "75000.00",
+            "support_type": CSRSupportType.FINANCIAL_GRANT,
+            "spoc_name": "Mukesh Ambani",
+            "spoc_email": "csr_spoc_a@reliance.com",
+            "spoc_phone": "+919876543210",
+            "message": "Interest in draft project.",
+        }
+        response = self.client.post('/api/v1/csr/support-requests/', data=payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("eligible", response.data['detail'].lower())
+
+    def test_post_support_request_duplicate_pending_conflict(self):
+        """POST /api/v1/csr/support-requests/ returns 409 Conflict if company already has a pending EOI for project."""
+        project = Project.objects.create(
+            title="Check Dam Construction",
+            short_summary="Water reservoir for drought mitigation.",
+            description="Deepening pond and building check dam.",
+            posted_by=self.ngo_user,
+            organization=self.ngo,
+            location_state="Gujarat",
+            location_district="Kutch",
+            estimated_cost=Decimal("500000.00"),
+            required_csr_funding=Decimal("500000.00"),
+            status=ProjectStatus.VERIFIED,
+        )
+
+        self.client.force_authenticate(user=self.company_user_a)
+        payload = {
+            "project_id": str(project.id),
+            "proposed_funding": "500000.00",
+            "support_type": CSRSupportType.FINANCIAL_GRANT,
+            "spoc_name": "Mukesh Ambani",
+            "spoc_email": "csr_spoc_a@reliance.com",
+            "spoc_phone": "+919876543210",
+            "message": "First submission.",
+        }
+        res1 = self.client.post('/api/v1/csr/support-requests/', data=payload, format='json')
+        self.assertEqual(res1.status_code, status.HTTP_201_CREATED)
+
+        # Attempt second submission
+        res2 = self.client.post('/api/v1/csr/support-requests/', data=payload, format='json')
+        self.assertEqual(res2.status_code, status.HTTP_409_CONFLICT)
+        self.assertIn("already pending", res2.data['detail'].lower())
 
     # --------------------------------------------------------------------------
     # 6. Partnerships & Milestones Endpoints (#15 - #20)

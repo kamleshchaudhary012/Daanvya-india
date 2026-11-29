@@ -18,6 +18,11 @@ from .serializers import (
     PasswordResetRequestSerializer,
     PasswordResetConfirmSerializer,
 )
+from .throttles import (
+    LoginRateThrottle,
+    RegisterRateThrottle,
+    PasswordResetRateThrottle,
+)
 
 User = get_user_model()
 
@@ -28,6 +33,7 @@ class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     serializer_class = UserRegisterSerializer
     permission_classes = [AllowAny]
+    throttle_classes = [RegisterRateThrottle]
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -46,6 +52,8 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     """API endpoint for obtaining JWT token pair with user profile info."""
 
     serializer_class = CustomTokenObtainPairSerializer
+    permission_classes = [AllowAny]
+    throttle_classes = [LoginRateThrottle]
 
 
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
@@ -130,6 +138,7 @@ class PasswordResetRequestView(APIView):
     """
 
     permission_classes = [AllowAny]
+    throttle_classes = [PasswordResetRateThrottle]
     serializer_class = PasswordResetRequestSerializer
 
     def post(self, request, *args, **kwargs):
@@ -146,21 +155,21 @@ class PasswordResetRequestView(APIView):
             frontend_url = os.getenv('FRONTEND_URL', 'http://localhost:5173').rstrip('/')
             reset_link = f"{frontend_url}/reset-password/{uid}/{token}/"
 
-            subject = "Reset your DaanGives password"
+            subject = "Reset your DAANVYA INDIA password"
 
             text_body = (
                 f"Hello {user.full_name or 'User'},\n\n"
-                f"A password reset request was received for your DaanGives account.\n\n"
+                f"A password reset request was received for your DAANVYA INDIA account.\n\n"
                 f"Click the link below to set a new password:\n{reset_link}\n\n"
                 f"If you did not request a password reset, please ignore this email.\n\n"
-                f"Regards,\nDaanGives Foundation"
+                f"Regards,\nDAANVYA INDIA Team"
             )
 
             html_body = f"""
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 12px;">
-              <h2 style="color: #1e293b;">DaanGives Password Reset</h2>
+              <h2 style="color: #1e293b;">DAANVYA INDIA Password Reset</h2>
               <p>Hello {user.full_name or 'User'},</p>
-              <p>A password reset request was received for your DaanGives account.</p>
+              <p>A password reset request was received for your DAANVYA INDIA account.</p>
               <div style="margin: 24px 0;">
                 <a href="{reset_link}" style="background-color: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Reset Password</a>
               </div>
@@ -173,7 +182,7 @@ class PasswordResetRequestView(APIView):
             msg = EmailMultiAlternatives(
                 subject=subject,
                 body=text_body,
-                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'DaanGives <noreply@daangives.org>'),
+                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'DAANVYA INDIA <noreply@daanvya.org>'),
                 to=[user.email],
             )
             msg.attach_alternative(html_body, "text/html")
@@ -196,6 +205,7 @@ class PasswordResetConfirmView(APIView):
     """
 
     permission_classes = [AllowAny]
+    throttle_classes = [PasswordResetRateThrottle]
     serializer_class = PasswordResetConfirmSerializer
 
     def post(self, request, *args, **kwargs):

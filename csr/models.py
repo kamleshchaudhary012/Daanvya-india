@@ -119,6 +119,15 @@ def validate_phone(value):
             raise ValidationError(_('Enter a valid phone number (7–20 digits/characters).'))
 
 
+def validate_utr_reference(value):
+    """Validates bank UTR / wire transaction reference (6-30 alphanumeric characters, hyphens or underscores)."""
+    if value:
+        if not re.match(r'^[A-Za-z0-9\-_]{6,30}$', value.strip()):
+            raise ValidationError(
+                _('Invalid transfer reference/UTR format. Expected 6-30 alphanumeric characters.'),
+            )
+
+
 DANGEROUS_FILE_SIGNATURES = (
     b'MZ',           # Windows PE executable / DLL
     b'\x7fELF',      # Linux ELF executable
@@ -449,6 +458,38 @@ class CompanyProfile(models.Model):
     def __str__(self):
         return f"{self.company_name} ({self.verification_status})"
 
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.pan_number:
+            cleaned_pan = self.pan_number.strip().upper()
+            qs = CompanyProfile.objects.filter(pan_number=cleaned_pan)
+            if self.pk:
+                qs = qs.exclude(pk=self.pk)
+            if qs.exists():
+                errors['pan_number'] = _('A company with this PAN number is already registered.')
+        if self.cin_number:
+            cleaned_cin = self.cin_number.strip().upper()
+            qs = CompanyProfile.objects.filter(cin_number=cleaned_cin)
+            if self.pk:
+                qs = qs.exclude(pk=self.pk)
+            if qs.exists():
+                errors['cin_number'] = _('A company with this CIN number is already registered.')
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if self.pan_number:
+            self.pan_number = self.pan_number.strip().upper()
+        if self.cin_number:
+            self.cin_number = self.cin_number.strip().upper()
+        if self.company_name:
+            self.company_name = self.company_name.strip()
+        if self.legal_name:
+            self.legal_name = self.legal_name.strip()
+        self.clean()
+        super().save(*args, **kwargs)
+
     @property
     def is_active(self):
         """
@@ -484,7 +525,17 @@ class CompanyCSRPreference(models.Model):
     )
     preferred_categories = models.JSONField(
         default=list,
-        help_text=_('List of preferred Schedule VII category keys.'),
+        help_text=_('List of preferred category keys.'),
+    )
+    preferred_subcategories = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=_('List of preferred subcategory keys.'),
+    )
+    preferred_area_types = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=_('List of preferred area types, e.g. ["RURAL"], ["URBAN"], or ["RURAL", "URBAN"] for Both.'),
     )
     preferred_states = models.JSONField(
         default=list,
@@ -545,6 +596,14 @@ class CSRRequirement(models.Model):
     Itemized project proposal authored by an approved NGO under Schedule VII.
     """
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.ForeignKey(
+        'projects.Project',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='csr_requirements',
+        db_index=True,
+    )
     ngo = models.ForeignKey(
         'ngo.NGOProfile',
         on_delete=models.PROTECT,
@@ -682,6 +741,14 @@ class CSRSupportRequest(models.Model):
     Corporate expression of interest / grant proposal for a CSRRequirement.
     """
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.ForeignKey(
+        'projects.Project',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='csr_support_requests',
+        db_index=True,
+    )
     company = models.ForeignKey(
         CompanyProfile,
         on_delete=models.PROTECT,
@@ -762,6 +829,14 @@ class CSRPartnership(models.Model):
     Formal bilateral corporate-NGO engagement & MoU tracking record.
     """
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.ForeignKey(
+        'projects.Project',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='csr_partnerships',
+        db_index=True,
+    )
     company = models.ForeignKey(
         CompanyProfile,
         on_delete=models.PROTECT,
@@ -1071,6 +1146,25 @@ class CSRDisbursement(models.Model):
 
     def __str__(self):
         return f"Disbursement ₹{self.amount} ({self.transfer_reference}) - {self.review_status}"
+
+    def clean(self):
+        super().clean()
+        if not self.transfer_reference:
+            raise ValidationError({'transfer_reference': _('Transfer reference (UTR) is required for CSR disbursements.')})
+        validate_utr_reference(self.transfer_reference)
+        qs = CSRDisbursement.objects.filter(transfer_reference__iexact=self.transfer_reference.strip()).exclude(
+            review_status=CSRDisbursementReviewStatus.REJECTED
+        )
+        if self.pk:
+            qs = qs.exclude(pk=self.pk)
+        if qs.exists():
+            raise ValidationError({'transfer_reference': _('A disbursement with this UTR reference has already been reported.')})
+
+    def save(self, *args, **kwargs):
+        if self.transfer_reference:
+            self.transfer_reference = self.transfer_reference.strip().upper()
+        self.clean()
+        super().save(*args, **kwargs)
 
 
 # ===========================================================================

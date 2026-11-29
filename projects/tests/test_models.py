@@ -10,6 +10,8 @@ from projects.models import (
     ProjectMilestone,
     ProjectPhoto,
     ProjectCategory,
+    ProjectSubcategory,
+    AreaType,
     ProjectStatus,
     ProjectDocumentType,
     MilestoneStatus,
@@ -43,7 +45,9 @@ class ProjectModelTests(TestCase):
             description='Detailed rural water purification project description.',
             posted_by=self.user,
             organization=self.ngo,
-            category=ProjectCategory.RURAL,
+            category=ProjectCategory.AGRICULTURE,
+            subcategory=ProjectSubcategory.WATER_HARVESTING,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Koregaon Bhima',
@@ -51,6 +55,7 @@ class ProjectModelTests(TestCase):
             beneficiaries_count=1800,
             beneficiaries_description='450 rural households and village primary school students',
             estimated_cost=Decimal('450000.00'),
+            required_csr_funding=Decimal('400000.00'),
             timeline_months=6,
         )
 
@@ -58,19 +63,41 @@ class ProjectModelTests(TestCase):
         self.assertEqual(str(project), f"Clean Drinking Water Borewell and RO Plant ({ProjectStatus.DRAFT})")
         self.assertEqual(project.organization.display_name, 'Gramin Vikas Sanstha')
         self.assertEqual(project.estimated_cost, Decimal('450000.00'))
+        self.assertEqual(project.required_csr_funding, Decimal('400000.00'))
 
     def test_project_category_choices_alignment(self):
-        # Verify all 9 Schedule VII categories exist
-        self.assertEqual(len(ProjectCategory.choices), 9)
-        self.assertIn('POVERTY', ProjectCategory.values)
+        # Verify 16 comprehensive CSR project categories exist
+        self.assertEqual(len(ProjectCategory.choices), 16)
+        # Verify 5 original project guide domains preserved
         self.assertIn('HEALTH', ProjectCategory.values)
+        self.assertIn('AGRICULTURE', ProjectCategory.values)
+        self.assertIn('WOMEN_EMPOWERMENT', ProjectCategory.values)
+        self.assertIn('ANIMAL_HUSBANDRY', ProjectCategory.values)
+        self.assertIn('CULTURE', ProjectCategory.values)
+        # Verify additional Schedule VII categories
+        self.assertIn('HUNGER_NUTRITION', ProjectCategory.values)
         self.assertIn('EDUCATION', ProjectCategory.values)
-        self.assertIn('GENDER', ProjectCategory.values)
+        self.assertIn('SKILL_DEVELOPMENT', ProjectCategory.values)
         self.assertIn('ENVIRONMENT', ProjectCategory.values)
-        self.assertIn('HERITAGE', ProjectCategory.values)
+        self.assertIn('RURAL_DEVELOPMENT', ProjectCategory.values)
+        self.assertIn('URBAN_DEVELOPMENT', ProjectCategory.values)
+        self.assertIn('SOCIAL_INCLUSION', ProjectCategory.values)
+        self.assertIn('SPORTS', ProjectCategory.values)
         self.assertIn('ARMED_FORCES', ProjectCategory.values)
-        self.assertIn('RURAL', ProjectCategory.values)
-        self.assertIn('DISASTER', ProjectCategory.values)
+        self.assertIn('DISASTER_MANAGEMENT', ProjectCategory.values)
+        self.assertIn('TECH_RESEARCH', ProjectCategory.values)
+        
+        # Verify subcategory choices exist and preserve all 13 guide subcategories
+        self.assertEqual(len(ProjectSubcategory.choices), 74)
+        guide_subcats = [
+            'HIV_HEALTHCARE', 'MENTAL_HEALTHCARE', 'GOVT_REPRODUCTIVE_HEALTHCARE',
+            'WATER_HARVESTING', 'WATER_STORAGE',
+            'SMALL_ENTERPRISE', 'MICROFINANCE',
+            'ANIMAL_HUSBANDRY', 'BREED_IMPROVEMENT', 'VETERINARY_CARE',
+            'ADIVASI_CULTURE_LANGUAGE', 'HERITAGE_CONSERVATION', 'FOLK_CLASSICAL_ARTS',
+        ]
+        for subcat in guide_subcats:
+            self.assertIn(subcat, ProjectSubcategory.values)
 
     def test_project_status_choices(self):
         self.assertEqual(len(ProjectStatus.choices), 10)
@@ -93,6 +120,8 @@ class ProjectModelTests(TestCase):
             posted_by=self.user,
             organization=self.ngo,
             category=ProjectCategory.HEALTH,
+            subcategory=ProjectSubcategory.HIV_HEALTHCARE,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Satara',
             location_village='Wai',
@@ -115,12 +144,14 @@ class ProjectModelTests(TestCase):
 
     def test_project_milestone_creation(self):
         project = Project.objects.create(
-            title='Smart Classroom in Zilla Parishad School',
-            short_summary='Setting up 3 digital smart classes.',
-            description='Education enhancement.',
+            title='Smart Mental Healthcare Telemedicine Center',
+            short_summary='Setting up 3 mental health guidance centers.',
+            description='Healthcare enhancement.',
             posted_by=self.user,
             organization=self.ngo,
-            category=ProjectCategory.EDUCATION,
+            category=ProjectCategory.HEALTH,
+            subcategory=ProjectSubcategory.MENTAL_HEALTHCARE,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Nagpur',
             location_village='Umred',
@@ -152,12 +183,14 @@ class ProjectModelTests(TestCase):
 
     def test_project_photo_creation(self):
         project = Project.objects.create(
-            title='Tree Plantation & Afforestation Project',
-            short_summary='Planting 5000 native tree saplings.',
-            description='Community environment project.',
+            title='Water Harvesting Pond Project',
+            short_summary='Creating 5 check dams for water storage.',
+            description='Community agriculture project.',
             posted_by=self.user,
             organization=self.ngo,
-            category=ProjectCategory.ENVIRONMENT,
+            category=ProjectCategory.AGRICULTURE,
+            subcategory=ProjectSubcategory.WATER_STORAGE,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Nashik',
             location_village='Trimbakeshwar',

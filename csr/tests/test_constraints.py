@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
@@ -59,7 +60,7 @@ class CSRDatabaseConstraintTests(TestCase):
         """1. CompanyProfile.cin_number uniqueness constraint."""
         cin = generate_valid_cin()
         make_company_profile(cin_number=cin)
-        with self.assertRaises(IntegrityError):
+        with self.assertRaises((IntegrityError, ValidationError)):
             with transaction.atomic():
                 make_company_profile(cin_number=cin)
 

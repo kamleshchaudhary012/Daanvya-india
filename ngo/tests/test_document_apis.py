@@ -491,3 +491,73 @@ class TestNGODocumentAPIs(APITestCase):
         self.client.force_authenticate(user=self.donor_user)
         response = self.client.get(self.download_url(doc_id))
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_56_admin_can_download_ngo_verification_document(self):
+        """P0 Task 1: Verify authorized admin can download an NGO's verification document."""
+        make_ngo_profile(user=self.ngo_user_a)
+        self.client.force_authenticate(user=self.ngo_user_a)
+        upload_res = self.client.post(self.url_list_create, {'document_type': 'TRUST_DEED', 'file': self.sample_pdf})
+        doc_id = upload_res.data['id']
+
+        self.client.force_authenticate(user=self.admin_user)
+        response = self.client.get(self.download_url(doc_id))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+        self.assertIn('trust_deed.pdf', response['Content-Disposition'])
+
+    def test_57_admin_can_download_via_admin_document_endpoint(self):
+        """P0 Task 1: Verify admin can download via /api/v1/admin/ngos/documents/<id>/download/."""
+        make_ngo_profile(user=self.ngo_user_a)
+        self.client.force_authenticate(user=self.ngo_user_a)
+        upload_res = self.client.post(self.url_list_create, {'document_type': 'PAN_CARD', 'file': self.sample_jpg})
+        doc_id = upload_res.data['id']
+
+        admin_url = reverse('ngo_admin_document_download', kwargs={'pk': doc_id})
+        self.client.force_authenticate(user=self.admin_user)
+        response = self.client.get(admin_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response['Content-Type'], 'image/jpeg')
+
+    def test_58_company_user_cannot_download_ngo_document(self):
+        """P0 Task 1: Verify unauthorized corporate user cannot download NGO documents (403)."""
+        company_user = make_user(email='corp@test.com', role='COMPANY')
+        make_ngo_profile(user=self.ngo_user_a)
+        self.client.force_authenticate(user=self.ngo_user_a)
+        upload_res = self.client.post(self.url_list_create, {'document_type': 'TRUST_DEED', 'file': self.sample_pdf})
+        doc_id = upload_res.data['id']
+
+        self.client.force_authenticate(user=company_user)
+        response = self.client.get(self.download_url(doc_id))
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_59_invalid_document_uuid_returns_404_for_admin_and_ngo(self):
+        """P0 Task 1: Verify safe 404 response for non-existent document ID."""
+        import uuid
+        fake_id = uuid.uuid4()
+        self.client.force_authenticate(user=self.admin_user)
+        response = self.client.get(self.download_url(fake_id))
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response.data['detail'], 'Document record not found.')
+
+        self.client.force_authenticate(user=self.ngo_user_a)
+        response = self.client.get(self.download_url(fake_id))
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_60_missing_file_on_storage_returns_safe_404(self):
+        """P0 Task 1: If file record exists but storage file is missing, return safe 404."""
+        ngo = make_ngo_profile(user=self.ngo_user_a)
+        doc = NGODocument.objects.create(
+            ngo=ngo,
+            uploaded_by=self.ngo_user_a,
+            document_type='TRUST_DEED',
+            file='ngo_docs/non_existent_file.pdf',
+            original_filename='deleted.pdf',
+            file_size_bytes=100,
+            mime_type='application/pdf',
+            is_active=True,
+        )
+        self.client.force_authenticate(user=self.admin_user)
+        response = self.client.get(self.download_url(doc.id))
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(response.data['detail'], 'File not found on server.')
+

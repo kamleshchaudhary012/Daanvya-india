@@ -88,14 +88,15 @@ class CSRSerializerTests(TestCase):
 
     def test_company_profile_read_serializer(self):
         """CompanyProfileReadSerializer correctly serializes and masks PAN."""
-        serializer = CompanyProfileReadSerializer(instance=self.company)
+        company_without_doc = make_company_profile(verification_document=None)
+        serializer = CompanyProfileReadSerializer(instance=company_without_doc)
         data = serializer.data
 
-        self.assertEqual(data['id'], str(self.company.id))
-        self.assertEqual(data['company_name'], self.company.company_name)
+        self.assertEqual(data['id'], str(company_without_doc.id))
+        self.assertEqual(data['company_name'], company_without_doc.company_name)
         self.assertTrue(data['has_pan'])
         self.assertTrue(data['pan_number_masked'].startswith('******'))
-        self.assertEqual(data['pan_number_masked'], f"******{self.company.pan_number[-4:]}")
+        self.assertEqual(data['pan_number_masked'], f"******{company_without_doc.pan_number[-4:]}")
         self.assertFalse(data['has_verification_document'])
         self.assertIsNone(data['verification_document_name'])
 
@@ -479,11 +480,10 @@ class CSRSerializerTests(TestCase):
             'requirement_id': str(uuid.uuid4()),
             'match_score': 87.5,
             'breakdown': {
-                'category': 35.0,
-                'location': 20.0,
+                'category': 40.0,
+                'location': 24.0,
                 'budget': 20.0,
-                'demographic': 10.0,
-                'duration': 2.5,
+                'duration': 3.5,
             },
             'reasons': [
                 "Schedule VII category matches 'Promoting Education'",
@@ -500,17 +500,17 @@ class CSRSerializerTests(TestCase):
         payload1 = {
             'requirement_id': str(uuid.uuid4()),
             'match_score': 105.0,  # > 100
-            'breakdown': {'category': 35.0},
+            'breakdown': {'category': 40.0},
         }
         s1 = CSRMatchResultSerializer(data=payload1)
         self.assertFalse(s1.is_valid())
         self.assertIn('match_score', s1.errors)
 
-        # Sub-score category > 35
+        # Sub-score category > 40
         payload2 = {
             'requirement_id': str(uuid.uuid4()),
             'match_score': 50.0,
-            'breakdown': {'category': 45.0},  # Max is 35
+            'breakdown': {'category': 45.0},  # Max is 40
         }
         s2 = CSRMatchResultSerializer(data=payload2)
         self.assertFalse(s2.is_valid())

@@ -1,4 +1,4 @@
-DaanGives • CSR Connect
+DAANVYA INDIA • CSR & Social Impact
 =======================
 Milestone Successfully Verified!
 
@@ -17,5 +17,5 @@ Track partnership progress on your NGO dashboard:
 {{ cta_url }}
 
 ---
-DaanGives CSR Connect • Transparent Corporate Philanthropy
-Contact: support@daangives.org
+DAANVYA INDIA • A Transparent CSR & Social Impact Platform
+Contact: support@daanvya.org

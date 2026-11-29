@@ -152,7 +152,17 @@ class CSRDisbursementCreateSerializer(serializers.Serializer):
     def validate(self, data):
         # Support frontend aliases payment_reference -> transfer_reference and disbursement_notes -> notes
         ref = data.get('transfer_reference') or data.get('payment_reference') or ''
-        data['transfer_reference'] = str(ref).strip()
+        cleaned_ref = str(ref).strip().upper()
+        if not cleaned_ref:
+            raise serializers.ValidationError({
+                'transfer_reference': _('Bank UTR or transfer reference number is required.')
+            })
+        import re
+        if not re.match(r'^[A-Za-z0-9\-_]{6,30}$', cleaned_ref):
+            raise serializers.ValidationError({
+                'transfer_reference': _('Invalid transfer reference format. Expected 6-30 alphanumeric characters.')
+            })
+        data['transfer_reference'] = cleaned_ref
         if 'payment_reference' in data:
             data.pop('payment_reference')
 

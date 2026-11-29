@@ -22,6 +22,7 @@ Security Rules Enforced:
 """
 
 from rest_framework import serializers
+from django.utils import timezone
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.translation import gettext_lazy as _
 
@@ -171,16 +172,71 @@ class NGOLegalInfoSerializer(serializers.ModelSerializer):
         csr_num = data.get('csr_registration_number', instance.csr_registration_number if instance else '')
 
         errors = {}
-        if has_10_23c and not ten_23c_order_num.strip():
-            errors['ten_23c_order_number'] = _('Section 10(23C) approval order number is required when has_10_23c is True.')
-        if has_12a and not twelve_a_num.strip():
-            errors['twelve_a_number'] = _('12A certificate number is required when has_12a is True.')
-        if has_80g and not eighty_g_num.strip():
-            errors['eighty_g_number'] = _('80G certificate number is required when has_80g is True.')
-        if has_fcra and not fcra_num.strip():
-            errors['fcra_number'] = _('FCRA registration number is required when has_fcra is True.')
+        today = timezone.now().date()
+
+        if has_10_23c:
+            if not ten_23c_order_num.strip():
+                errors['ten_23c_order_number'] = _('Section 10(23C) approval order number is required when has_10_23c is True.')
+            ten_23c_val = data.get('ten_23c_validity', instance.ten_23c_validity if instance else None)
+            if ten_23c_val and ten_23c_val < today:
+                errors['ten_23c_validity'] = _('Section 10(23C) validity date cannot be in the past.')
+
+        if has_12a:
+            if not twelve_a_num.strip():
+                errors['twelve_a_number'] = _('12A certificate number is required when has_12a is True.')
+            twelve_a_val = data.get('twelve_a_validity', instance.twelve_a_validity if instance else None)
+            if twelve_a_val and twelve_a_val < today:
+                errors['twelve_a_validity'] = _('12A certificate validity date cannot be in the past.')
+
+        if has_80g:
+            if not eighty_g_num.strip():
+                errors['eighty_g_number'] = _('80G certificate number is required when has_80g is True.')
+            eighty_g_val = data.get('eighty_g_validity', instance.eighty_g_validity if instance else None)
+            if eighty_g_val and eighty_g_val < today:
+                errors['eighty_g_validity'] = _('80G certificate validity date cannot be in the past.')
+
+        if has_fcra:
+            if not fcra_num.strip():
+                errors['fcra_number'] = _('FCRA registration number is required when has_fcra is True.')
+            fcra_val = data.get('fcra_validity', instance.fcra_validity if instance else None)
+            if fcra_val and fcra_val < today:
+                errors['fcra_validity'] = _('FCRA certificate validity date cannot be in the past.')
+
         if has_csr_1 and not csr_num.strip():
             errors['csr_registration_number'] = _('CSR-1 registration number is required when has_csr_1 is True.')
+
+        # Cross-NGO Uniqueness Checks
+        if csr_num and csr_num.strip():
+            cleaned_csr = csr_num.strip().upper()
+            qs = NGOLegalInfo.objects.filter(csr_registration_number=cleaned_csr)
+            if instance:
+                qs = qs.exclude(pk=instance.pk)
+            if qs.exists():
+                errors['csr_registration_number'] = _('This CSR-1 registration number is already registered to another NGO.')
+
+        if twelve_a_num and twelve_a_num.strip():
+            cleaned_12a = twelve_a_num.strip().upper()
+            qs = NGOLegalInfo.objects.filter(twelve_a_number=cleaned_12a)
+            if instance:
+                qs = qs.exclude(pk=instance.pk)
+            if qs.exists():
+                errors['twelve_a_number'] = _('This 12A certificate number is already registered to another NGO.')
+
+        if eighty_g_num and eighty_g_num.strip():
+            cleaned_80g = eighty_g_num.strip().upper()
+            qs = NGOLegalInfo.objects.filter(eighty_g_number=cleaned_80g)
+            if instance:
+                qs = qs.exclude(pk=instance.pk)
+            if qs.exists():
+                errors['eighty_g_number'] = _('This 80G certificate number is already registered to another NGO.')
+
+        if fcra_num and fcra_num.strip():
+            cleaned_fcra = fcra_num.strip().upper()
+            qs = NGOLegalInfo.objects.filter(fcra_number=cleaned_fcra)
+            if instance:
+                qs = qs.exclude(pk=instance.pk)
+            if qs.exists():
+                errors['fcra_number'] = _('This FCRA registration number is already registered to another NGO.')
 
         if errors:
             raise serializers.ValidationError(errors)
@@ -279,6 +335,31 @@ class NGOBankInfoSerializer(serializers.ModelSerializer):
                     _('Bank details are locked and cannot be modified at this stage.')
                 )
 
+        holder_name = data.get('account_holder_name', instance.account_holder_name if instance else '')
+        if holder_name and len(holder_name.strip()) < 3:
+            raise serializers.ValidationError({
+                'account_holder_name': _('Account holder name must be at least 3 characters long.')
+            })
+
+        acc_num = data.get('account_number', instance.account_number if instance else '')
+        ifsc = data.get('ifsc_code', instance.ifsc_code if instance else '')
+        is_verified = instance.is_verified if instance else False
+        if acc_num and ifsc and not is_verified:
+            qs = NGOBankInfo.objects.filter(
+                account_number=acc_num.strip(),
+                ifsc_code=ifsc.strip().upper(),
+            )
+            if instance:
+                qs = qs.exclude(pk=instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError({
+                    'account_number': _(
+                        'This bank account number and IFSC combination is already registered to another NGO. '
+                        'If your organisation is part of an institutional trust federation sharing a central treasury account, '
+                        'this requires manual compliance verification.'
+                    )
+                })
+
         return data
 
 
@@ -340,6 +421,7 @@ class NGODocumentSerializer(serializers.ModelSerializer):
         fields = [
             'id',
             'document_type',
+            'financial_year',
             'file',
             'download_url',
             'original_filename',

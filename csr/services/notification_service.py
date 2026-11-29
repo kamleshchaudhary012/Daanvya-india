@@ -50,9 +50,10 @@ def send_csr_email(
     subject: str,
     template_base_name: str,
     context: Dict[str, Any],
+    idempotency_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Renders and dispatches a multi-part (HTML + plain text) email safely.
+    Dispatches a multi-part CSR notification email asynchronously via Celery.
     Catches all exceptions so email failures never disrupt business workflows.
     """
     if not recipient_email or not recipient_email.strip():
@@ -63,40 +64,25 @@ def send_csr_email(
             "reason": "Missing or empty recipient email address.",
         }
 
-    from_email = getattr(settings, "DEFAULT_FROM_EMAIL", "DaanGives CSR Connect <noreply@daangives.org>")
-
     try:
-        html_template = f"emails/csr/{template_base_name}.html"
-        txt_template = f"emails/csr/{template_base_name}.txt"
-
-        html_body = render_to_string(html_template, context)
-        text_body = render_to_string(txt_template, context)
-
-        msg = EmailMultiAlternatives(
+        from csr.tasks import send_csr_email_task
+        task = send_csr_email_task.delay(
+            recipient_email=recipient_email.strip(),
             subject=subject,
-            body=text_body,
-            from_email=from_email,
-            to=[recipient_email.strip()],
-        )
-        msg.attach_alternative(html_body, "text/html")
-        msg.send(fail_silently=False)
-
-        logger.info(
-            "CSR Notification dispatched successfully. Subject='%s', Recipient='%s'",
-            subject,
-            recipient_email,
+            template_base_name=template_base_name,
+            context=context,
+            idempotency_key=idempotency_key,
         )
         return {
             "success": True,
             "recipient": recipient_email.strip(),
             "subject": subject,
             "template": template_base_name,
+            "task_id": str(getattr(task, "id", "")),
         }
     except Exception as exc:
         logger.error(
-            "CSR Notification dispatch failed. Subject='%s', Recipient='%s', Error=%s",
-            subject,
-            recipient_email,
+            "Failed to enqueue send_csr_email_task. Error=%s",
             str(exc),
             exc_info=True,
         )

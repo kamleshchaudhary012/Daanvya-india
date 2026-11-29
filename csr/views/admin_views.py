@@ -12,9 +12,12 @@ Key Guarantees:
 5. Standard DRF pagination and search/ordering filters for moderation queues.
 """
 
+import os
+import mimetypes
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Sum
+from django.http import FileResponse
 from rest_framework import generics, status, filters
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -88,6 +91,33 @@ class AdminCompanyDetailView(generics.RetrieveAPIView):
     lookup_field = 'id'
     lookup_url_kwarg = 'id'
     queryset = CompanyProfile.objects.all().select_related('user', 'verified_by')
+
+
+class AdminCompanyVerificationDocumentDownloadView(APIView):
+    """
+    GET /api/v1/admin/csr/companies/<uuid:id>/verification-document/download/
+    Securely stream private verification document for administrative review.
+    """
+    permission_classes = [IsAuthenticated, IsCSRAdminUser]
+
+    def get(self, request, id):
+        company = CompanyProfile.objects.filter(id=id).first()
+        if not company:
+            return Response({'detail': 'Company profile not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if not company.verification_document:
+            return Response({'detail': 'Verification document not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            file_handle = company.verification_document.open('rb')
+        except Exception:
+            return Response({'detail': 'File not found on server.'}, status=status.HTTP_404_NOT_FOUND)
+
+        mime_type = mimetypes.guess_type(company.verification_document.name)[0] or 'application/pdf'
+        filename = "Certificate_of_Incorporation.pdf"
+        response = FileResponse(file_handle, content_type=mime_type)
+        response['Content-Disposition'] = f'inline; filename="{filename}"'
+        return response
 
 
 class AdminCompanyApproveView(APIView):
@@ -453,6 +483,8 @@ class AdminAnalyticsView(APIView):
         committed_sum = CSRPartnership.objects.aggregate(total=Sum('agreed_funding_amount'))['total'] or Decimal('0.00')
         active_disbursements = CSRDisbursement.objects.exclude(review_status=CSRDisbursementReviewStatus.REJECTED)
         total_transfers_reported = active_disbursements.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+        if total_transfers_reported == Decimal('0.00'):
+            total_transfers_reported = CSRPartnership.objects.aggregate(total=Sum('disbursed_amount_reported'))['total'] or Decimal('0.00')
         total_transfers_verified = CSRDisbursement.objects.filter(review_status=CSRDisbursementReviewStatus.VERIFIED).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
         total_acknowledged_receipts = CSRDisbursement.objects.filter(ngo_acknowledgement_status=CSRNgoAcknowledgementStatus.ACKNOWLEDGED).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
         total_pending_acknowledgement = CSRDisbursement.objects.filter(ngo_acknowledgement_status=CSRNgoAcknowledgementStatus.PENDING_ACKNOWLEDGEMENT).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')

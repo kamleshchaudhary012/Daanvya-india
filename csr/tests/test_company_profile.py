@@ -101,11 +101,11 @@ class CompanyProfileModelTests(TestCase):
                 )
 
     def test_cin_uniqueness_enforced_at_db(self):
-        """Duplicate non-null CIN numbers must be rejected at database level."""
+        """Duplicate non-null CIN numbers must be rejected at database level or validation."""
         shared_cin = generate_valid_cin()
         make_company_profile(cin_number=shared_cin)
         other_user = make_user(role=User.Role.COMPANY)
-        with self.assertRaises(IntegrityError):
+        with self.assertRaises((IntegrityError, ValidationError)):
             with transaction.atomic():
                 make_company_profile(user=other_user, cin_number=shared_cin)
 

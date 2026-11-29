@@ -344,8 +344,8 @@ class TaxReceiptService:
             pdf_bytes = cls.render_receipt_pdf(receipt)
 
         # 7. Construct Email Content (Text + HTML)
-        subject = f"Your Official DaanGives Donation Receipt — {receipt.receipt_number}"
-        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'DaanGives Foundation <noreply@daangives.org>')
+        subject = f"Your Official DAANVYA INDIA Donation Receipt — {receipt.receipt_number}"
+        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'DAANVYA INDIA <noreply@daanvya.org>')
         donor_name = receipt.donor_name_snapshot or 'Generous Donor'
         ngo_name = receipt.ngo_legal_name_snapshot or 'Non-Profit Trust'
         campaign_title = receipt.campaign_title_snapshot or 'Campaign'
@@ -364,14 +364,14 @@ class TaxReceiptService:
             f"Amount Paid: {amount_fmt}\n"
             f"{pan_info}"
             f"Non-Profit Partner: {ngo_name}\n\n"
-            f"Your verified tax receipt PDF is attached to this email. You can also view and download your full donation records anytime at your DaanGives Receipt Center.\n\n"
-            f"Warm regards,\nDaanGives Foundation\nsupport@daangives.org"
+            f"Your verified tax receipt PDF is attached to this email. You can also view and download your full donation records anytime at your DAANVYA INDIA Receipt Center.\n\n"
+            f"Warm regards,\nDAANVYA INDIA\nsupport@daanvya.org"
         )
 
         html_body = f"""
         <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; color: #1e293b;">
           <div style="border-bottom: 2px solid #0f766e; padding-bottom: 16px; margin-bottom: 20px;">
-            <h1 style="color: #0f766e; font-size: 22px; margin: 0; font-weight: bold;">DaanGives Foundation</h1>
+            <h1 style="color: #0f766e; font-size: 22px; margin: 0; font-weight: bold;">DAANVYA INDIA</h1>
             <p style="color: #64748b; font-size: 12px; margin: 4px 0 0 0;">Official Donation & Tax Exemption Receipt</p>
           </div>
 
@@ -412,7 +412,7 @@ class TaxReceiptService:
 
           <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
           <p style="font-size: 12px; color: #94a3b8; text-align: center; margin: 0;">
-            DaanGives Foundation • Transparent Non-Profit Platform • <a href="mailto:support@daangives.org" style="color: #0f766e;">support@daangives.org</a>
+            DAANVYA INDIA • Transparent CSR &amp; Social Impact Platform • <a href="mailto:support@daanvya.org" style="color: #0f766e;">support@daanvya.org</a>
           </p>
         </div>
         """
@@ -426,7 +426,7 @@ class TaxReceiptService:
                 to=[recipient_email],
             )
             msg.attach_alternative(html_body, "text/html")
-            pdf_filename = f"DaanGives_Receipt_{receipt.receipt_number}.pdf"
+            pdf_filename = f"Daanvya_Receipt_{receipt.receipt_number}.pdf"
             msg.attach(pdf_filename, pdf_bytes, "application/pdf")
             msg.send(fail_silently=False)
 
@@ -572,7 +572,7 @@ class TaxReceiptService:
         header_table = Table(
             [
                 [
-                    Paragraph("<b>DaanGives</b><br/><font size='7' color='#475569'>National Non-Profit Giving Platform</font>", style_header),
+                    Paragraph("<b>DAANVYA INDIA</b><br/><font size='7' color='#475569'>A Transparent CSR &amp; Social Impact Platform</font>", style_header),
                     Paragraph(f"<font color='{c_accent.hexval()}'><b>{badge_text}</b></font><br/><font size='8' color='#475569'><b>{receipt.financial_year}</b></font>", ParagraphStyle('RightH', parent=style_header, alignment=TA_RIGHT, fontSize=9, leading=12))
                 ]
             ],
@@ -701,7 +701,7 @@ class TaxReceiptService:
             clause_text = (
                 f"<b>Donation Confirmation:</b> This receipt certifies that a voluntary charitable contribution of "
                 f"<b>₹{receipt.amount:,.2f}</b> ({receipt.amount_in_words}) was successfully received for "
-                f"<b>{receipt.campaign_title_snapshot}</b> by <b>{receipt.ngo_legal_name_snapshot}</b> through the DaanGives platform."
+                f"<b>{receipt.campaign_title_snapshot}</b> by <b>{receipt.ngo_legal_name_snapshot}</b> through the DAANVYA INDIA platform."
             )
             bg_clause = colors.HexColor('#f8fafc')
             bdr_clause = colors.HexColor('#cbd5e1')
@@ -722,7 +722,7 @@ class TaxReceiptService:
         hash_val = receipt.document_hash or 'SHA256_PENDING'
         footer_data = [
             [Paragraph(f"<b>Digital Verification & Integrity Hash (SHA-256):</b><br/><font face='Courier' size='6'>{hash_val}</font>", style_footer)],
-            [Paragraph("This is a computer-generated official receipt issued by DaanGives. Valid without physical signature.", style_footer)]
+            [Paragraph("This is a computer-generated official receipt issued by DAANVYA INDIA. Valid without physical signature.", style_footer)]
         ]
         footer_table = Table(footer_data, colWidths=[520])
         footer_table.setStyle(TableStyle([
@@ -896,13 +896,13 @@ def generate_form_10bd_csv(ngo_profile=None, financial_year_str=None) -> tuple[s
         include_raw_pan=True,
     )
     fy_clean = ledger_data['financial_year'].replace(' ', '')
-    filename = f"DaanGives_Form10BD_Preparation_{fy_clean}.csv"
+    filename = f"Daanvya_Form10BD_Preparation_{fy_clean}.csv"
 
     output = io.StringIO()
     writer = csv.writer(output)
 
     # 1. Statutory Notice & Metadata Header
-    writer.writerow(["# DaanGives - Form 10BD Preparation / Annual Donation Compliance Statement"])
+    writer.writerow(["# DAANVYA INDIA - Form 10BD Preparation / Annual Donation Compliance Statement"])
     writer.writerow([f"# Financial Year: {ledger_data['financial_year']} ({ledger_data['start_date']} to {ledger_data['end_date']})"])
     if ngo_profile:
         writer.writerow([f"# Non-Profit Organisation: {ngo_profile.legal_name or ngo_profile.display_name}"])
@@ -967,7 +967,7 @@ class Form10BENotificationService:
     is uploaded or revised by a verified non-profit partner.
 
     Critical Statutory Invariant:
-    DaanGives does NOT generate, forge, alter, or issue official Form 10BE.
+    DAANVYA INDIA does NOT generate, forge, alter, or issue official Form 10BE.
     This service only notifies donors that an officially issued certificate uploaded
     by their non-profit partner is available for secure retrieval.
     """
@@ -1051,7 +1051,7 @@ class Form10BENotificationService:
             notification_intro_p = f"We are pleased to inform you that your non-profit partner, <strong>{ngo_name}</strong>, has uploaded the <strong>official Form 10BE certificate</strong> for your Section 80G tax-exempt contribution to <strong>{campaign_title}</strong>."
             text_intro = f"Your non-profit partner, {ngo_name}, has uploaded the official Form 10BE certificate for your Section 80G tax-exempt contribution to '{campaign_title}'."
 
-        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'DaanGives Foundation <noreply@daangives.org>')
+        from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'DAANVYA INDIA <noreply@daanvya.org>')
         frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:5173').rstrip('/')
         receipts_portal_url = f"{frontend_url}/donor/receipts"
 
@@ -1068,13 +1068,13 @@ class Form10BENotificationService:
             f"Form 10BE is the official Certificate of Donation issued under Section 80G of the Income Tax Act, 1961, following the non-profit partner's annual Form 10BD electronic statement filing with the Income Tax Department.\n\n"
             f"To protect your privacy and tax identification data, your Form 10BE PDF is not attached over unencrypted email. You can securely view and download your official certificate anytime through your authenticated Receipts & 80G Document Center:\n"
             f"{receipts_portal_url}\n\n"
-            f"Warm regards,\nDaanGives Foundation\nsupport@daangives.org"
+            f"Warm regards,\nDAANVYA INDIA\nsupport@daanvya.org"
         )
 
         html_body = f"""
         <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; color: #1e293b;">
           <div style="border-bottom: 2px solid #0f766e; padding-bottom: 16px; margin-bottom: 20px;">
-            <h1 style="color: #0f766e; font-size: 22px; margin: 0; font-weight: bold;">DaanGives Foundation</h1>
+            <h1 style="color: #0f766e; font-size: 22px; margin: 0; font-weight: bold;">DAANVYA INDIA</h1>
             <p style="color: #64748b; font-size: 12px; margin: 4px 0 0 0;">{notification_type_heading}</p>
           </div>
 
@@ -1127,7 +1127,7 @@ class Form10BENotificationService:
 
           <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
           <p style="font-size: 12px; color: #94a3b8; text-align: center; margin: 0;">
-            DaanGives Foundation • Transparent Non-Profit Platform • <a href="mailto:support@daangives.org" style="color: #0f766e;">support@daangives.org</a>
+            DAANVYA INDIA • Transparent CSR &amp; Social Impact Platform • <a href="mailto:support@daanvya.org" style="color: #0f766e;">support@daanvya.org</a>
           </p>
         </div>
         """

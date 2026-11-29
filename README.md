@@ -1,4 +1,4 @@
-# DaanGives Backend — Digital Donor & Beneficiary Platform
+# DAANVYA INDIA Backend — Digital Philanthropy & Social Impact Platform
 
 An integrated, enterprise-grade backend platform built with Django and Django REST Framework for transparent philanthropic giving, NGO governance, CSR partnership facilitation, field distribution verification, automated Form 10BD/10BE tax compliance, and citizen grievance redressal.
 
@@ -12,7 +12,7 @@ An integrated, enterprise-grade backend platform built with Django and Django RE
                                  │
                                  ▼ (REST API / JWT Auth)
 ┌────────────────────────────────────────────────────────────────────────┐
-│                          DaanGives Backend                             │
+│                        DAANVYA INDIA Backend                           │
 │                                                                        │
 │   ┌──────────────┐   ┌──────────────┐   ┌──────────────────────────┐   │
 │   │    users     │   │     ngo      │   │        campaigns         │   │
@@ -117,7 +117,7 @@ The REST API will be available at `http://localhost:8000/api/v1/`.
 | `EMAIL_HOST_USER` | SMTP username | `YOUR_SMTP_USERNAME` |
 | `EMAIL_HOST_PASSWORD` | SMTP password / API token | `YOUR_SMTP_PASSWORD` |
 | `EMAIL_USE_TLS` | Enable TLS for SMTP | `True` |
-| `DEFAULT_FROM_EMAIL` | Default sender email header | `DaanGives Platform <noreply@daangives.org>` |
+| `DEFAULT_FROM_EMAIL` | Default sender email header | `DAANVYA INDIA <noreply@daanvya.org>` |
 | `SECURE_SSL_REDIRECT` | Redirect HTTP to HTTPS | `False` (dev), `True` (prod) |
 | `SESSION_COOKIE_SECURE` | Send session cookie over HTTPS only | `False` (dev), `True` (prod) |
 | `CSRF_COOKIE_SECURE` | Send CSRF cookie over HTTPS only | `False` (dev), `True` (prod) |

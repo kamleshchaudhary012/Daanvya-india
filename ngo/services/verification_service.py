@@ -316,12 +316,12 @@ def _send_status_notification(ngo_profile, new_status, reason=''):
     from django.conf import settings
 
     EMAIL_SUBJECTS = {
-        'SUBMITTED':           'DaanGives: Your application has been received',
-        'UNDER_REVIEW':        'DaanGives: Your application is under review',
-        'CORRECTION_REQUIRED': 'DaanGives: Corrections required for your application',
-        'APPROVED':            'DaanGives: Congratulations! Your NGO application is approved',
-        'REJECTED':            'DaanGives: Your NGO application has been rejected',
-        'SUSPENDED':           'DaanGives: Your NGO account has been suspended',
+        'SUBMITTED':           'DAANVYA INDIA: Your application has been received',
+        'UNDER_REVIEW':        'DAANVYA INDIA: Your application is under review',
+        'CORRECTION_REQUIRED': 'DAANVYA INDIA: Corrections required for your application',
+        'APPROVED':            'DAANVYA INDIA: Congratulations! Your NGO application is approved',
+        'REJECTED':            'DAANVYA INDIA: Your NGO application has been rejected',
+        'SUSPENDED':           'DAANVYA INDIA: Your NGO account has been suspended',
     }
 
     subject = EMAIL_SUBJECTS.get(new_status)
@@ -331,17 +331,17 @@ def _send_status_notification(ngo_profile, new_status, reason=''):
     recipient_email = ngo_profile.user.email
     message = (
         f'Dear {ngo_profile.display_name},\n\n'
-        f'Your DaanGives NGO application status has changed to: {new_status}\n'
+        f'Your DAANVYA INDIA NGO application status has changed to: {new_status}\n'
     )
     if reason:
         message += f'\nDetails: {reason}\n'
-    message += '\nPlease log in to your DaanGives dashboard for full details.\n\nThe DaanGives Team'
+    message += '\nPlease log in to your DAANVYA INDIA dashboard for full details.\n\nThe DAANVYA INDIA Team'
 
     try:
         send_mail(
             subject=subject,
             message=message,
-            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@daangives.org'),
+            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'DAANVYA INDIA <noreply@daanvya.org>'),
             recipient_list=[recipient_email],
             fail_silently=True,  # Never propagate email failure to user
         )

@@ -5,6 +5,9 @@ from .models import (
     ProjectMilestone,
     ProjectPhoto,
     ProjectCategory,
+    ProjectSubcategory,
+    AreaType,
+    CATEGORY_SUBCATEGORY_MAP,
     ProjectStatus,
     ProjectDocumentType,
     MilestoneStatus,
@@ -64,6 +67,9 @@ class ProjectPhotoSerializer(serializers.ModelSerializer):
 
 class ProjectListSerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(source='get_category_display', read_only=True)
+    subcategory_display = serializers.CharField(source='get_subcategory_display', read_only=True)
+    area_type_display = serializers.CharField(source='get_area_type_display', read_only=True)
+    location_display = serializers.CharField(read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     organization_name = serializers.CharField(source='organization.display_name', read_only=True)
     organization_darpan_id = serializers.SerializerMethodField()
@@ -79,13 +85,27 @@ class ProjectListSerializer(serializers.ModelSerializer):
             'short_summary',
             'category',
             'category_display',
+            'subcategory',
+            'subcategory_display',
+            'area_type',
+            'area_type_display',
             'location_state',
             'location_district',
+            'location_taluka',
             'location_village',
+            'location_city',
+            'location_ward',
             'location_pincode',
+            'location_display',
+            'objectives',
+            'expected_impact',
             'beneficiaries_count',
+            'target_beneficiaries',
+            'beneficiaries_description',
             'estimated_cost',
+            'required_csr_funding',
             'timeline_months',
+            'schedule_vii_category',
             'status',
             'status_display',
             'is_csr_ready',
@@ -124,12 +144,15 @@ class ProjectVerificationHistorySerializer(serializers.ModelSerializer):
         if obj.actor_type == 'NGO' and obj.actor:
             return obj.actor.email
         elif obj.actor_type == 'ADMIN':
-            return 'DaanGives Compliance Officer'
+            return 'DAANVYA INDIA Compliance Officer'
         return 'System'
 
 
 class ProjectDetailSerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(source='get_category_display', read_only=True)
+    subcategory_display = serializers.CharField(source='get_subcategory_display', read_only=True)
+    area_type_display = serializers.CharField(source='get_area_type_display', read_only=True)
+    location_display = serializers.CharField(read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     organization_name = serializers.CharField(source='organization.display_name', read_only=True)
     organization_darpan_id = serializers.SerializerMethodField()
@@ -152,14 +175,27 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
             'description',
             'category',
             'category_display',
+            'subcategory',
+            'subcategory_display',
+            'area_type',
+            'area_type_display',
             'location_state',
             'location_district',
+            'location_taluka',
             'location_village',
+            'location_city',
+            'location_ward',
             'location_pincode',
+            'location_display',
+            'objectives',
+            'expected_impact',
             'beneficiaries_count',
+            'target_beneficiaries',
             'beneficiaries_description',
             'estimated_cost',
+            'required_csr_funding',
             'timeline_months',
+            'schedule_vii_category',
             'status',
             'status_display',
             'is_csr_ready',
@@ -228,16 +264,31 @@ class ProjectCreateUpdateSerializer(serializers.ModelSerializer):
             'short_summary',
             'description',
             'category',
+            'subcategory',
+            'area_type',
             'location_state',
             'location_district',
+            'location_taluka',
             'location_village',
+            'location_city',
+            'location_ward',
             'location_pincode',
+            'objectives',
+            'expected_impact',
             'beneficiaries_count',
+            'target_beneficiaries',
             'beneficiaries_description',
             'estimated_cost',
+            'required_csr_funding',
             'timeline_months',
+            'schedule_vii_category',
             'milestones',
         ]
+
+    def validate_title(self, value):
+        if len(value.strip()) < 5:
+            raise serializers.ValidationError("Project title must be at least 5 characters long.")
+        return value.strip()
 
     def validate_estimated_cost(self, value):
         if value <= 0:
@@ -249,10 +300,72 @@ class ProjectCreateUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Project timeline must be at least 1 month.")
         return value
 
-    def validate_title(self, value):
-        if len(value.strip()) < 5:
-            raise serializers.ValidationError("Project title must be at least 5 characters long.")
-        return value.strip()
+    def validate(self, attrs):
+        category = attrs.get('category') or getattr(self.instance, 'category', None)
+        subcategory = attrs.get('subcategory') or getattr(self.instance, 'subcategory', None)
+        area_type = attrs.get('area_type') or getattr(self.instance, 'area_type', AreaType.RURAL)
+        cost = attrs.get('estimated_cost') or getattr(self.instance, 'estimated_cost', None)
+        funding = attrs.get('required_csr_funding') if 'required_csr_funding' in attrs else getattr(self.instance, 'required_csr_funding', None)
+
+        if funding is not None and cost is not None:
+            if funding > cost:
+                raise serializers.ValidationError({
+                    'required_csr_funding': "Required CSR support cannot exceed the total estimated project budget."
+                })
+            if funding < 0:
+                raise serializers.ValidationError({
+                    'required_csr_funding': "Required CSR funding cannot be negative."
+                })
+
+        # Category and Subcategory dependent validation
+        if category and subcategory:
+            allowed = CATEGORY_SUBCATEGORY_MAP.get(category, [])
+            if subcategory not in allowed:
+                allowed_labels = [s.label for s in allowed]
+                raise serializers.ValidationError({
+                    'subcategory': f"Invalid subcategory '{subcategory}' for category '{category}'. Allowed: {', '.join(allowed_labels)}"
+                })
+
+        # Location validation based on area_type
+        state = attrs.get('location_state') or getattr(self.instance, 'location_state', '')
+        district = attrs.get('location_district') or getattr(self.instance, 'location_district', '')
+        if not state.strip():
+            raise serializers.ValidationError({'location_state': "State is required."})
+        if not district.strip():
+            raise serializers.ValidationError({'location_district': "District is required."})
+
+        if area_type == AreaType.RURAL:
+            taluka = attrs.get('location_taluka') or getattr(self.instance, 'location_taluka', '')
+            village = attrs.get('location_village') or getattr(self.instance, 'location_village', '')
+            if not taluka.strip():
+                raise serializers.ValidationError({'location_taluka': "Taluka / Tehsil is required for Rural projects."})
+            if not village.strip():
+                raise serializers.ValidationError({'location_village': "Gram Panchayat / Village is required for Rural projects."})
+        elif area_type == AreaType.URBAN:
+            city = attrs.get('location_city') or getattr(self.instance, 'location_city', '')
+            ward = attrs.get('location_ward') or getattr(self.instance, 'location_ward', '')
+            if not city.strip():
+                raise serializers.ValidationError({'location_city': "City / Town is required for Urban projects."})
+            if not ward.strip():
+                raise serializers.ValidationError({'location_ward': "Ward / Zone is required for Urban projects."})
+
+        # Default short_summary if not provided
+        if not attrs.get('short_summary'):
+            desc = attrs.get('description', '')
+            attrs['short_summary'] = desc[:280] if desc else attrs.get('title', '')[:280]
+
+        # Default required_csr_funding to estimated_cost if not supplied or zero
+        if 'required_csr_funding' not in attrs or attrs.get('required_csr_funding') is None or attrs.get('required_csr_funding') == 0:
+            if cost is not None:
+                attrs['required_csr_funding'] = cost
+
+        # Sync target_beneficiaries and beneficiaries_description
+        target_ben = attrs.get('target_beneficiaries') or attrs.get('beneficiaries_description', '')
+        if target_ben:
+            attrs['target_beneficiaries'] = target_ben
+            attrs['beneficiaries_description'] = target_ben
+
+        return attrs
 
 
 class ProjectVerificationSerializer(serializers.Serializer):

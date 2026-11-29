@@ -3327,7 +3327,7 @@ class Phase434ComplianceLedgerTests(TestCase):
         res = self.client.get('/api/v1/ngo/compliance/form-10bd/export/?financial_year=FY%202026-27')
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertTrue(res['Content-Type'].startswith('text/csv'))
-        self.assertIn('attachment; filename="DaanGives_Form10BD_Preparation_FY2026-27.csv"', res['Content-Disposition'])
+        self.assertIn('attachment; filename="Daanvya_Form10BD_Preparation_FY2026-27.csv"', res['Content-Disposition'])
         self.assertEqual(res['Cache-Control'], 'private, no-store')
         self.assertEqual(res['X-Content-Type-Options'], 'nosniff')
 

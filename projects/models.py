@@ -2,19 +2,270 @@ import uuid
 from decimal import Decimal
 from django.db import models
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
 
 class ProjectCategory(models.TextChoices):
-    POVERTY = 'POVERTY', _('Eradicating Hunger, Poverty and Malnutrition')
-    HEALTH = 'HEALTH', _('Promoting Health Care and Sanitation')
-    EDUCATION = 'EDUCATION', _('Promoting Education and Employability')
-    GENDER = 'GENDER', _('Promoting Gender Equality and Women Empowerment')
-    ENVIRONMENT = 'ENVIRONMENT', _('Ensuring Environmental Sustainability')
-    HERITAGE = 'HERITAGE', _('Protection of National Heritage, Art and Culture')
-    ARMED_FORCES = 'ARMED_FORCES', _('Measures for Armed Forces Veterans')
-    RURAL = 'RURAL', _('Rural Development Projects')
-    DISASTER = 'DISASTER', _('Disaster Management and Relief')
+    HEALTH = 'HEALTH', _('Health & Healthcare')
+    HUNGER_NUTRITION = 'HUNGER_NUTRITION', _('Hunger & Nutrition')
+    EDUCATION = 'EDUCATION', _('Education')
+    SKILL_DEVELOPMENT = 'SKILL_DEVELOPMENT', _('Skill Development & Employment')
+    WOMEN_EMPOWERMENT = 'WOMEN_EMPOWERMENT', _('Women Empowerment')
+    AGRICULTURE = 'AGRICULTURE', _('Agriculture & Water Resources')
+    ANIMAL_HUSBANDRY = 'ANIMAL_HUSBANDRY', _('Animal Husbandry & Animal Welfare')
+    ENVIRONMENT = 'ENVIRONMENT', _('Environment & Climate Action')
+    RURAL_DEVELOPMENT = 'RURAL_DEVELOPMENT', _('Rural Development')
+    URBAN_DEVELOPMENT = 'URBAN_DEVELOPMENT', _('Urban & Slum Development')
+    CULTURE = 'CULTURE', _('Culture, Heritage & Arts')
+    SOCIAL_INCLUSION = 'SOCIAL_INCLUSION', _('Social Inclusion & Welfare')
+    SPORTS = 'SPORTS', _('Sports & Physical Development')
+    ARMED_FORCES = 'ARMED_FORCES', _('Armed Forces Welfare')
+    DISASTER_MANAGEMENT = 'DISASTER_MANAGEMENT', _('Disaster Management')
+    TECH_RESEARCH = 'TECH_RESEARCH', _('Technology & Research')
+
+
+class ProjectSubcategory(models.TextChoices):
+    # 1. Health & Healthcare [Schedule VII Item (i)]
+    HIV_HEALTHCARE = 'HIV_HEALTHCARE', _('HIV Healthcare')
+    MENTAL_HEALTHCARE = 'MENTAL_HEALTHCARE', _('Mental Healthcare')
+    GOVT_REPRODUCTIVE_HEALTHCARE = 'GOVT_REPRODUCTIVE_HEALTHCARE', _('Government Reproductive Healthcare')
+    PREVENTIVE_HEALTHCARE = 'PREVENTIVE_HEALTHCARE', _('Preventive Healthcare & Health Camps')
+    MATERNAL_CHILD_HEALTH = 'MATERNAL_CHILD_HEALTH', _('Maternal & Child Health')
+    PRIMARY_HEALTHCARE_INFRA = 'PRIMARY_HEALTHCARE_INFRA', _('Primary Healthcare Infrastructure & Equipment')
+    CANCER_CHRONIC_CARE = 'CANCER_CHRONIC_CARE', _('Cancer & Chronic Disease Support')
+
+    # 2. Hunger & Nutrition [Schedule VII Item (i)]
+    MALNUTRITION_ERADICATION = 'MALNUTRITION_ERADICATION', _('Malnutrition Eradication')
+    COMMUNITY_KITCHENS = 'COMMUNITY_KITCHENS', _('Community Kitchens & Food Relief')
+    CHILD_NUTRITION = 'CHILD_NUTRITION', _('Child & Infant Nutrition Support')
+    FORTIFIED_FOOD_DISTRIBUTION = 'FORTIFIED_FOOD_DISTRIBUTION', _('Fortified Food Distribution & Supplements')
+
+    # 3. Education [Schedule VII Item (ii)]
+    PRIMARY_SECONDARY_EDUCATION = 'PRIMARY_SECONDARY_EDUCATION', _('Primary & Secondary Education')
+    SPECIAL_EDUCATION_PWD = 'SPECIAL_EDUCATION_PWD', _('Special Education for Differently Abled')
+    DIGITAL_STEM_EDUCATION = 'DIGITAL_STEM_EDUCATION', _('Digital Literacy & STEM Learning')
+    SCHOOL_INFRASTRUCTURE = 'SCHOOL_INFRASTRUCTURE', _('School Infrastructure, Sanitation & Anganwadis')
+    SCHOLARSHIPS_LEARNING = 'SCHOLARSHIPS_LEARNING', _('Scholarships & Remedial Education')
+
+    # 4. Skill Development & Employment [Schedule VII Item (ii)]
+    VOCATIONAL_SKILLS = 'VOCATIONAL_SKILLS', _('Vocational Skills Training')
+    YOUTH_LIVELIHOOD = 'YOUTH_LIVELIHOOD', _('Youth Employment & Livelihood Generation')
+    ARTISAN_SKILLING = 'ARTISAN_SKILLING', _('Traditional Artisan & Craft Skilling')
+    GREEN_JOBS_SKILLING = 'GREEN_JOBS_SKILLING', _('Green Energy & Solar Technician Skilling')
+
+    # 5. Women Empowerment [Schedule VII Item (iii)]
+    SMALL_ENTERPRISE = 'SMALL_ENTERPRISE', _('Small Enterprise')
+    MICROFINANCE = 'MICROFINANCE', _('Microfinance')
+    SHG_LIVELIHOODS = 'SHG_LIVELIHOODS', _('Self-Help Groups (SHGs) & Capacity Building')
+    WOMEN_SAFETY_LEGAL = 'WOMEN_SAFETY_LEGAL', _('Women Safety, Legal Aid & Counseling')
+    WOMEN_SHELTERS = 'WOMEN_SHELTERS', _('Working Women Hostels & Shelter Homes')
+
+    # 6. Agriculture & Water Resources [Schedule VII Item (iv)]
+    WATER_HARVESTING = 'WATER_HARVESTING', _('Water Harvesting')
+    WATER_STORAGE = 'WATER_STORAGE', _('Water Storage')
+    SUSTAINABLE_FARMING = 'SUSTAINABLE_FARMING', _('Sustainable & Regenerative Agriculture')
+    MICRO_IRRIGATION = 'MICRO_IRRIGATION', _('Micro-Irrigation & Drip Systems')
+    WATERSHED_DEVELOPMENT = 'WATERSHED_DEVELOPMENT', _('Watershed Management & Soil Conservation')
+
+    # 7. Animal Husbandry & Animal Welfare [Schedule VII Item (iv)]
+    ANIMAL_HUSBANDRY = 'ANIMAL_HUSBANDRY', _('Animal Husbandry')
+    BREED_IMPROVEMENT = 'BREED_IMPROVEMENT', _('Breed Improvement')
+    VETERINARY_CARE = 'VETERINARY_CARE', _('Veterinary Care')
+    GAUSHALA_CATTLE_CARE = 'GAUSHALA_CATTLE_CARE', _('Gaushalas & Livestock Support')
+    ANIMAL_RESCUE_SHELTER = 'ANIMAL_RESCUE_SHELTER', _('Animal Rescue, Shelters & Anti-Cruelty')
+
+    # 8. Environment & Climate Action [Schedule VII Item (iv)]
+    AFFORESTATION = 'AFFORESTATION', _('Afforestation, Reforestation & Tree Plantation')
+    RENEWABLE_ENERGY = 'RENEWABLE_ENERGY', _('Solar & Renewable Energy for Communities')
+    WASTE_MANAGEMENT = 'WASTE_MANAGEMENT', _('Solid & Liquid Waste Management')
+    CLEAN_WATER_RIVERS = 'CLEAN_WATER_RIVERS', _('River Cleaning & Water Body Rejuvenation')
+    BIODIVERSITY_CONSERVATION = 'BIODIVERSITY_CONSERVATION', _('Flora, Fauna & Ecological Conservation')
+
+    # 9. Rural Development [Schedule VII Item (x)]
+    VILLAGE_INFRASTRUCTURE = 'VILLAGE_INFRASTRUCTURE', _('Village Internal Roads & Drainage')
+    RURAL_ELECTRIFICATION = 'RURAL_ELECTRIFICATION', _('Community Solar Micro-Grids & Streetlights')
+    COMMUNITY_CENTERS = 'COMMUNITY_CENTERS', _('Gram Panchayat Community Resource Centers')
+    DRINKING_WATER_ACCESS = 'DRINKING_WATER_ACCESS', _('Rural Safe Drinking Water Infrastructure')
+
+    # 10. Urban & Slum Development [Schedule VII Item (xi)]
+    SLUM_SANITATION = 'SLUM_SANITATION', _('Slum Community Sanitation & Public Toilets')
+    URBAN_HOUSING_UPGRADE = 'URBAN_HOUSING_UPGRADE', _('Urban Slum Dwelling & Infrastructure Upgradation')
+    URBAN_WASTE_WATER = 'URBAN_WASTE_WATER', _('Decentralized Urban Waste & Sewage Management')
+    URBAN_CHILD_CARE = 'URBAN_CHILD_CARE', _('Creches & Daycare for Informal Urban Workers')
+
+    # 11. Culture, Heritage & Arts [Schedule VII Item (v)]
+    ADIVASI_CULTURE_LANGUAGE = 'ADIVASI_CULTURE_LANGUAGE', _('Adivasi Culture and Language')
+    HERITAGE_CONSERVATION = 'HERITAGE_CONSERVATION', _('Heritage Conservation')
+    FOLK_CLASSICAL_ARTS = 'FOLK_CLASSICAL_ARTS', _('Folk and Classical Arts')
+    TRADITIONAL_HANDICRAFTS = 'TRADITIONAL_HANDICRAFTS', _('Traditional Handicrafts, Weaving & Handlooms')
+    PUBLIC_LIBRARIES = 'PUBLIC_LIBRARIES', _('Setting up Public Libraries & Reading Archives')
+
+    # 12. Social Inclusion & Welfare [Schedule VII Item (iii)]
+    SENIOR_CITIZEN_HOMES = 'SENIOR_CITIZEN_HOMES', _('Old Age Homes & Senior Citizen Facilities')
+    PWD_WELFARE_ASSISTANCE = 'PWD_WELFARE_ASSISTANCE', _('Assistive Devices & Rehabilitation for PwD')
+    ORPHANAGE_SUPPORT = 'ORPHANAGE_SUPPORT', _('Orphanages, Children Homes & Foster Care')
+    TRANSGENDER_WELFARE = 'TRANSGENDER_WELFARE', _('Transgender Community Welfare & Livelihood')
+    TRIBAL_COMMUNITY_WELFARE = 'TRIBAL_COMMUNITY_WELFARE', _('Social Welfare for Nomadic & Vulnerable Tribes')
+
+    # 13. Sports & Physical Development [Schedule VII Item (vii)]
+    RURAL_SPORTS_TRAINING = 'RURAL_SPORTS_TRAINING', _('Training & Promotion of Rural & Indigenous Sports')
+    PARALYMPIC_SPORTS_SUPPORT = 'PARALYMPIC_SPORTS_SUPPORT', _('Paralympic & Differently-Abled Athlete Training')
+    NATIONALLY_RECOGNIZED_SPORTS = 'NATIONALLY_RECOGNIZED_SPORTS', _('Nationally Recognized Sports Development')
+    SPORTS_PLAYGROUND_INFRA = 'SPORTS_PLAYGROUND_INFRA', _('Community Playgrounds & Sports Facilities')
+
+    # 14. Armed Forces Welfare [Schedule VII Item (vi)]
+    WAR_WIDOWS_REHAB = 'WAR_WIDOWS_REHAB', _('Measures for War Widows & Dependents')
+    ARMED_FORCES_VETERANS = 'ARMED_FORCES_VETERANS', _('Armed Forces Veterans Livelihood & Care')
+    PARAMILITARY_WELFARE = 'PARAMILITARY_WELFARE', _('CAPF & CPMF Paramilitary Veterans Welfare')
+    DEFENSE_PERSONNEL_FAMILY = 'DEFENSE_PERSONNEL_FAMILY', _('Education & Support for Martyr Families')
+
+    # 15. Disaster Management [Schedule VII Item (xii)]
+    DISASTER_EMERGENCY_RELIEF = 'DISASTER_EMERGENCY_RELIEF', _('Emergency Relief & Medical Aid during Calamities')
+    DISASTER_REHABILITATION = 'DISASTER_REHABILITATION', _('Post-Disaster Rehabilitation & Housing')
+    FLOOD_EARTHQUAKE_RESILIENCE = 'FLOOD_EARTHQUAKE_RESILIENCE', _('Flood, Cyclone & Earthquake Mitigation Infrastructure')
+    COMMUNITY_PREPAREDNESS = 'COMMUNITY_PREPAREDNESS', _('Community Disaster Resilience & Volunteer Training')
+
+    # 16. Technology & Research [Schedule VII Item (ix)]
+    ACADEMIC_TECH_INCUBATOR = 'ACADEMIC_TECH_INCUBATOR', _('Technology Incubators in Academic Institutions')
+    ICMR_HEALTHCARE_RESEARCH = 'ICMR_HEALTHCARE_RESEARCH', _('Medical & Healthcare R&D (ICMR/AYUSH)')
+    AGRI_ENVIRONMENT_TECH = 'AGRI_ENVIRONMENT_TECH', _('Scientific Research in Agriculture & Clean Tech')
+    CSIR_DST_RESEARCH_GRANTS = 'CSIR_DST_RESEARCH_GRANTS', _('R&D Contributions to CSIR / DST / IITs')
+
+
+CATEGORY_SUBCATEGORY_MAP = {
+    ProjectCategory.HEALTH: [
+        ProjectSubcategory.HIV_HEALTHCARE,
+        ProjectSubcategory.MENTAL_HEALTHCARE,
+        ProjectSubcategory.GOVT_REPRODUCTIVE_HEALTHCARE,
+        ProjectSubcategory.PREVENTIVE_HEALTHCARE,
+        ProjectSubcategory.MATERNAL_CHILD_HEALTH,
+        ProjectSubcategory.PRIMARY_HEALTHCARE_INFRA,
+        ProjectSubcategory.CANCER_CHRONIC_CARE,
+    ],
+    ProjectCategory.HUNGER_NUTRITION: [
+        ProjectSubcategory.MALNUTRITION_ERADICATION,
+        ProjectSubcategory.COMMUNITY_KITCHENS,
+        ProjectSubcategory.CHILD_NUTRITION,
+        ProjectSubcategory.FORTIFIED_FOOD_DISTRIBUTION,
+    ],
+    ProjectCategory.EDUCATION: [
+        ProjectSubcategory.PRIMARY_SECONDARY_EDUCATION,
+        ProjectSubcategory.SPECIAL_EDUCATION_PWD,
+        ProjectSubcategory.DIGITAL_STEM_EDUCATION,
+        ProjectSubcategory.SCHOOL_INFRASTRUCTURE,
+        ProjectSubcategory.SCHOLARSHIPS_LEARNING,
+    ],
+    ProjectCategory.SKILL_DEVELOPMENT: [
+        ProjectSubcategory.VOCATIONAL_SKILLS,
+        ProjectSubcategory.YOUTH_LIVELIHOOD,
+        ProjectSubcategory.ARTISAN_SKILLING,
+        ProjectSubcategory.GREEN_JOBS_SKILLING,
+    ],
+    ProjectCategory.WOMEN_EMPOWERMENT: [
+        ProjectSubcategory.SMALL_ENTERPRISE,
+        ProjectSubcategory.MICROFINANCE,
+        ProjectSubcategory.SHG_LIVELIHOODS,
+        ProjectSubcategory.WOMEN_SAFETY_LEGAL,
+        ProjectSubcategory.WOMEN_SHELTERS,
+    ],
+    ProjectCategory.AGRICULTURE: [
+        ProjectSubcategory.WATER_HARVESTING,
+        ProjectSubcategory.WATER_STORAGE,
+        ProjectSubcategory.SUSTAINABLE_FARMING,
+        ProjectSubcategory.MICRO_IRRIGATION,
+        ProjectSubcategory.WATERSHED_DEVELOPMENT,
+    ],
+    ProjectCategory.ANIMAL_HUSBANDRY: [
+        ProjectSubcategory.ANIMAL_HUSBANDRY,
+        ProjectSubcategory.BREED_IMPROVEMENT,
+        ProjectSubcategory.VETERINARY_CARE,
+        ProjectSubcategory.GAUSHALA_CATTLE_CARE,
+        ProjectSubcategory.ANIMAL_RESCUE_SHELTER,
+    ],
+    ProjectCategory.ENVIRONMENT: [
+        ProjectSubcategory.AFFORESTATION,
+        ProjectSubcategory.RENEWABLE_ENERGY,
+        ProjectSubcategory.WASTE_MANAGEMENT,
+        ProjectSubcategory.CLEAN_WATER_RIVERS,
+        ProjectSubcategory.BIODIVERSITY_CONSERVATION,
+    ],
+    ProjectCategory.RURAL_DEVELOPMENT: [
+        ProjectSubcategory.VILLAGE_INFRASTRUCTURE,
+        ProjectSubcategory.RURAL_ELECTRIFICATION,
+        ProjectSubcategory.COMMUNITY_CENTERS,
+        ProjectSubcategory.DRINKING_WATER_ACCESS,
+    ],
+    ProjectCategory.URBAN_DEVELOPMENT: [
+        ProjectSubcategory.SLUM_SANITATION,
+        ProjectSubcategory.URBAN_HOUSING_UPGRADE,
+        ProjectSubcategory.URBAN_WASTE_WATER,
+        ProjectSubcategory.URBAN_CHILD_CARE,
+    ],
+    ProjectCategory.CULTURE: [
+        ProjectSubcategory.ADIVASI_CULTURE_LANGUAGE,
+        ProjectSubcategory.HERITAGE_CONSERVATION,
+        ProjectSubcategory.FOLK_CLASSICAL_ARTS,
+        ProjectSubcategory.TRADITIONAL_HANDICRAFTS,
+        ProjectSubcategory.PUBLIC_LIBRARIES,
+    ],
+    ProjectCategory.SOCIAL_INCLUSION: [
+        ProjectSubcategory.SENIOR_CITIZEN_HOMES,
+        ProjectSubcategory.PWD_WELFARE_ASSISTANCE,
+        ProjectSubcategory.ORPHANAGE_SUPPORT,
+        ProjectSubcategory.TRANSGENDER_WELFARE,
+        ProjectSubcategory.TRIBAL_COMMUNITY_WELFARE,
+    ],
+    ProjectCategory.SPORTS: [
+        ProjectSubcategory.RURAL_SPORTS_TRAINING,
+        ProjectSubcategory.PARALYMPIC_SPORTS_SUPPORT,
+        ProjectSubcategory.NATIONALLY_RECOGNIZED_SPORTS,
+        ProjectSubcategory.SPORTS_PLAYGROUND_INFRA,
+    ],
+    ProjectCategory.ARMED_FORCES: [
+        ProjectSubcategory.WAR_WIDOWS_REHAB,
+        ProjectSubcategory.ARMED_FORCES_VETERANS,
+        ProjectSubcategory.PARAMILITARY_WELFARE,
+        ProjectSubcategory.DEFENSE_PERSONNEL_FAMILY,
+    ],
+    ProjectCategory.DISASTER_MANAGEMENT: [
+        ProjectSubcategory.DISASTER_EMERGENCY_RELIEF,
+        ProjectSubcategory.DISASTER_REHABILITATION,
+        ProjectSubcategory.FLOOD_EARTHQUAKE_RESILIENCE,
+        ProjectSubcategory.COMMUNITY_PREPAREDNESS,
+    ],
+    ProjectCategory.TECH_RESEARCH: [
+        ProjectSubcategory.ACADEMIC_TECH_INCUBATOR,
+        ProjectSubcategory.ICMR_HEALTHCARE_RESEARCH,
+        ProjectSubcategory.AGRI_ENVIRONMENT_TECH,
+        ProjectSubcategory.CSIR_DST_RESEARCH_GRANTS,
+    ],
+}
+
+
+CATEGORY_SCHEDULE_VII_MAP = {
+    ProjectCategory.HEALTH: 'ERADICATING_HUNGER',           # Item (i)
+    ProjectCategory.HUNGER_NUTRITION: 'ERADICATING_HUNGER',  # Item (i)
+    ProjectCategory.EDUCATION: 'PROMOTING_EDUCATION',       # Item (ii)
+    ProjectCategory.SKILL_DEVELOPMENT: 'PROMOTING_EDUCATION', # Item (ii)
+    ProjectCategory.WOMEN_EMPOWERMENT: 'GENDER_EQUALITY',   # Item (iii)
+    ProjectCategory.AGRICULTURE: 'ENVIRONMENTAL_SUSTAINABILITY', # Item (iv)
+    ProjectCategory.ANIMAL_HUSBANDRY: 'ENVIRONMENTAL_SUSTAINABILITY', # Item (iv)
+    ProjectCategory.ENVIRONMENT: 'ENVIRONMENTAL_SUSTAINABILITY', # Item (iv)
+    ProjectCategory.RURAL_DEVELOPMENT: 'RURAL_DEVELOPMENT', # Item (x)
+    ProjectCategory.URBAN_DEVELOPMENT: 'SLUM_DEVELOPMENT',   # Item (xi)
+    ProjectCategory.CULTURE: 'NATIONAL_HERITAGE',           # Item (v)
+    ProjectCategory.SOCIAL_INCLUSION: 'GENDER_EQUALITY',    # Item (iii)
+    ProjectCategory.SPORTS: 'RURAL_SPORTS',                 # Item (vii)
+    ProjectCategory.ARMED_FORCES: 'ARMED_FORCES_VETERANS',   # Item (vi)
+    ProjectCategory.DISASTER_MANAGEMENT: 'DISASTER_MANAGEMENT', # Item (xii)
+    ProjectCategory.TECH_RESEARCH: 'TECHNOLOGY_INCUBATORS', # Item (ix)
+}
+
+
+class AreaType(models.TextChoices):
+    RURAL = 'RURAL', _('Rural')
+    URBAN = 'URBAN', _('Urban')
 
 
 class ProjectStatus(models.TextChoices):
@@ -67,19 +318,47 @@ class Project(models.Model):
     category = models.CharField(
         max_length=32,
         choices=ProjectCategory.choices,
-        default=ProjectCategory.RURAL
+        default=ProjectCategory.AGRICULTURE,
+        db_index=True
+    )
+    subcategory = models.CharField(
+        max_length=64,
+        choices=ProjectSubcategory.choices,
+        default=ProjectSubcategory.WATER_HARVESTING,
+        db_index=True
+    )
+    area_type = models.CharField(
+        max_length=16,
+        choices=AreaType.choices,
+        default=AreaType.RURAL,
+        db_index=True
     )
 
-    location_state = models.CharField(max_length=64)
-    location_district = models.CharField(max_length=64)
-    location_village = models.CharField(max_length=128)
-    location_pincode = models.CharField(max_length=10)
+    location_state = models.CharField(max_length=64, db_index=True)
+    location_district = models.CharField(max_length=64, db_index=True)
+    location_taluka = models.CharField(max_length=128, blank=True, default='')  # Rural: Taluka / Tehsil / Block
+    location_village = models.CharField(max_length=128, blank=True, default='') # Rural: Gram Panchayat / Village
+    location_city = models.CharField(max_length=128, blank=True, default='')    # Urban: City / Town
+    location_ward = models.CharField(max_length=128, blank=True, default='')    # Urban: Ward / Zone
+    location_pincode = models.CharField(max_length=10, blank=True, default='')
+
+    objectives = models.TextField(blank=True, default='', help_text=_('Core project objectives'))
+    expected_impact = models.TextField(blank=True, default='', help_text=_('Expected social impact and key measurable outcomes'))
 
     beneficiaries_count = models.PositiveIntegerField(default=0)
-    beneficiaries_description = models.TextField(blank=True)
+    target_beneficiaries = models.TextField(blank=True, default='', help_text=_('Description of target beneficiaries'))
+    beneficiaries_description = models.TextField(blank=True, default='')
 
     estimated_cost = models.DecimalField(max_digits=12, decimal_places=2)
+    required_csr_funding = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'), help_text=_('Required CSR support'))
     timeline_months = models.PositiveIntegerField(default=6)
+
+    schedule_vii_category = models.CharField(
+        max_length=50,
+        blank=True,
+        default='',
+        help_text=_('Statutory Schedule VII classification under Companies Act 2013')
+    )
 
     status = models.CharField(
         max_length=24,
@@ -110,10 +389,47 @@ class Project(models.Model):
         indexes = [
             models.Index(fields=['status', 'category', 'created_at']),
             models.Index(fields=['organization', 'status']),
+            models.Index(fields=['area_type', 'location_state', 'location_district']),
         ]
 
     def __str__(self):
         return f"{self.title} ({self.status})"
+
+    @property
+    def location_display(self):
+        """Returns clear formatted location string based on rural/urban classification."""
+        if self.area_type == AreaType.RURAL:
+            parts = [p for p in [self.location_village, self.location_taluka, self.location_district, self.location_state] if p]
+            return ", ".join(parts) if parts else f"{self.location_district}, {self.location_state}"
+        else:
+            parts = [p for p in [self.location_ward, self.location_city, self.location_district, self.location_state] if p]
+            return ", ".join(parts) if parts else f"{self.location_district}, {self.location_state}"
+
+    def clean(self):
+        super().clean()
+        if self.estimated_cost is not None and self.estimated_cost <= Decimal('0.00'):
+            raise ValidationError({'estimated_cost': _('Estimated project cost must be greater than zero.')})
+
+        if self.required_csr_funding is not None and self.estimated_cost is not None:
+            if self.required_csr_funding > self.estimated_cost:
+                raise ValidationError({'required_csr_funding': _('Required CSR funding cannot exceed the total estimated budget.')})
+            if self.required_csr_funding < Decimal('0.00'):
+                raise ValidationError({'required_csr_funding': _('Required CSR funding cannot be negative.')})
+
+        if self.category and self.subcategory:
+            allowed = CATEGORY_SUBCATEGORY_MAP.get(self.category, [])
+            if self.subcategory not in allowed:
+                allowed_labels = [str(s.label) for s in allowed]
+                raise ValidationError({
+                    'subcategory': _(f"Invalid subcategory '{self.subcategory}' for category '{self.get_category_display()}'. Allowed: {', '.join(allowed_labels)}")
+                })
+
+        if self.category and not self.schedule_vii_category:
+            self.schedule_vii_category = CATEGORY_SCHEDULE_VII_MAP.get(self.category, '')
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
 
     @property
     def is_csr_ready(self):

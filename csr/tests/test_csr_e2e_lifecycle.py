@@ -74,9 +74,9 @@ class CSRFullLifecycleE2ETest(APITestCase):
     @classmethod
     def setUpTestData(cls):
         cls.admin_user = make_user(
-            email='e2e_admin@daangives.org',
+            email='e2e_admin@daanvya.org',
             role=User.Role.ADMIN,
-            full_name='DaanGives Admin',
+            full_name='DAANVYA Admin',
         )
         cls.company_user = make_user(
             email='e2e_csr@infosys.com',
@@ -168,6 +168,11 @@ class CSRFullLifecycleE2ETest(APITestCase):
         )
         self.assertIn(resp.status_code, [http_status.HTTP_200_OK, http_status.HTTP_201_CREATED],
                       f"B4: Document upload failed: {resp.data}")
+
+        # B5: Company submits profile for verification (DRAFT -> PENDING_VERIFICATION)
+        resp = self.client.post('/api/v1/csr/profile/submit/')
+        self.assertEqual(resp.status_code, http_status.HTTP_200_OK, f"B5: Verification submission failed: {resp.data}")
+        self.assertEqual(resp.data['verification_status'], 'PENDING_VERIFICATION')
 
         # PAN must not appear in any email
         for m in mail.outbox:

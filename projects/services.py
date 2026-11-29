@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 from django.db import transaction, models
 from django.utils import timezone
 from django.core.exceptions import ValidationError, PermissionDenied
@@ -39,6 +40,16 @@ class ProjectService:
         
         milestones_data = validated_data.pop('milestones', [])
         
+        if not validated_data.get('required_csr_funding'):
+            validated_data['required_csr_funding'] = validated_data.get('estimated_cost', Decimal('0.00'))
+        if not validated_data.get('target_beneficiaries'):
+            validated_data['target_beneficiaries'] = validated_data.get('beneficiaries_description', '')
+        if not validated_data.get('beneficiaries_description'):
+            validated_data['beneficiaries_description'] = validated_data.get('target_beneficiaries', '')
+        if not validated_data.get('short_summary'):
+            desc = validated_data.get('description', '')
+            validated_data['short_summary'] = desc[:280] if desc else validated_data.get('title', '')[:280]
+
         project = Project.objects.create(
             posted_by=user,
             organization=organization,
@@ -331,7 +342,7 @@ class ProjectService:
         return project.photos.all()
 
     @classmethod
-    def get_my_projects(cls, user, category=None, status=None, search=None):
+    def get_my_projects(cls, user, category=None, subcategory=None, area_type=None, status=None, search=None, min_csr=None, max_csr=None):
         """
         Lists projects posted by the user's NGO organization.
         """
@@ -341,6 +352,20 @@ class ProjectService:
 
         if category:
             queryset = queryset.filter(category=category)
+        if subcategory:
+            queryset = queryset.filter(subcategory=subcategory)
+        if area_type:
+            queryset = queryset.filter(area_type=area_type)
+        if min_csr:
+            try:
+                queryset = queryset.filter(required_csr_funding__gte=Decimal(str(min_csr)))
+            except Exception:
+                pass
+        if max_csr:
+            try:
+                queryset = queryset.filter(required_csr_funding__lte=Decimal(str(max_csr)))
+            except Exception:
+                pass
         if status:
             if status == 'FUNDED_ACTIVE':
                 queryset = queryset.filter(status__in=[ProjectStatus.FUNDED, ProjectStatus.IN_PROGRESS])
@@ -351,8 +376,12 @@ class ProjectService:
         if search:
             queryset = queryset.filter(
                 models.Q(title__icontains=search) |
+                models.Q(short_summary__icontains=search) |
+                models.Q(description__icontains=search) |
                 models.Q(location_district__icontains=search) |
-                models.Q(location_village__icontains=search)
+                models.Q(location_village__icontains=search) |
+                models.Q(location_taluka__icontains=search) |
+                models.Q(location_city__icontains=search)
             )
 
         return queryset.order_by('-created_at')
@@ -493,6 +522,10 @@ class ProjectService:
         if action_upper in ['VERIFY', 'APPROVE']:
             if project.status not in [ProjectStatus.SUBMITTED, ProjectStatus.UNDER_REVIEW]:
                 raise ValidationError(f"Cannot verify project from status '{project.status}'.")
+            if not project.organization or project.organization.status != 'APPROVED':
+                raise ValidationError("Cannot verify a project whose sponsoring NGO organization is not approved.")
+            if not project.estimated_cost or project.estimated_cost <= Decimal('0.00'):
+                raise ValidationError("Cannot verify a project with zero or negative estimated cost.")
             project.status = ProjectStatus.VERIFIED
             project.verified_by = admin_user
             project.verified_at = timezone.now()

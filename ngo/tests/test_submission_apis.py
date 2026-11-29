@@ -77,10 +77,11 @@ class TestNGOSubmissionAPIs(APITestCase):
             has_80g=False,
             has_fcra=False,
         )
+        account_suffix = f"{int(user.id.hex[:8], 16) % 100000000:08d}"
         NGOBankInfo.objects.create(
             ngo=profile,
             account_holder_name='Helping Hands Foundation',
-            account_number='98765432101234',
+            account_number=f'987654{account_suffix}',
             ifsc_code='SBIN0001234',
             bank_name='State Bank of India',
             branch_name='Fort Branch',
@@ -234,9 +235,11 @@ class TestNGOSubmissionAPIs(APITestCase):
 
     def test_14_invalid_conditional_legal_information_returns_400(self):
         profile = self._setup_complete_ngo(self.ngo_user_a)
-        profile.legal_info.has_12a = True
-        profile.legal_info.twelve_a_number = ''
-        profile.legal_info.save()
+        NGOLegalInfo.objects.filter(pk=profile.legal_info.pk).update(
+            has_12a=True,
+            twelve_a_number='',
+        )
+        profile.legal_info.refresh_from_db()
 
         self.client.force_authenticate(user=self.ngo_user_a)
         response = self.client.post(self.url_submit)

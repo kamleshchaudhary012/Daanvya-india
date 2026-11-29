@@ -94,14 +94,15 @@ class CompanyProfileReadSerializer(serializers.ModelSerializer):
         return None
 
     def get_verification_document_url(self, obj):
-        if obj.verification_document:
-            try:
-                request = self.context.get('request')
-                if request:
-                    return request.build_absolute_uri(obj.verification_document.url)
-                return obj.verification_document.url
-            except Exception:
-                return None
+        if not obj.verification_document:
+            return None
+        request = self.context.get('request')
+        if not request or not request.user or not request.user.is_authenticated:
+            return None
+        if getattr(request.user, 'role', None) == 'ADMIN' or request.user.is_staff or request.user.is_superuser:
+            return f"/api/v1/admin/csr/companies/{obj.id}/verification-document/download/"
+        if request.user.id == obj.user_id:
+            return "/api/v1/csr/profile/verification-document/download/"
         return None
 
 
@@ -149,6 +150,14 @@ class CompanyProfileWriteSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     _('Invalid CIN format. Expected 21-character MCA standard (e.g. L12345MH2020PLC123456).')
                 )
+            instance = getattr(self, 'instance', None)
+            qs = CompanyProfile.objects.filter(cin_number=cleaned)
+            if instance:
+                qs = qs.exclude(pk=instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError(
+                    _('A company with this CIN number is already registered.')
+                )
             return cleaned
         return value
 
@@ -158,6 +167,14 @@ class CompanyProfileWriteSerializer(serializers.ModelSerializer):
             if not PAN_REGEX.match(cleaned):
                 raise serializers.ValidationError(
                     _('Invalid PAN number format. Expected 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F).')
+                )
+            instance = getattr(self, 'instance', None)
+            qs = CompanyProfile.objects.filter(pan_number=cleaned)
+            if instance:
+                qs = qs.exclude(pk=instance.pk)
+            if qs.exists():
+                raise serializers.ValidationError(
+                    _('A company with this PAN number is already registered.')
                 )
             return cleaned
         return value
@@ -254,14 +271,15 @@ class CompanyProfileAdminSerializer(serializers.ModelSerializer):
         return None
 
     def get_verification_document_url(self, obj):
-        if obj.verification_document:
-            try:
-                request = self.context.get('request')
-                if request:
-                    return request.build_absolute_uri(obj.verification_document.url)
-                return obj.verification_document.url
-            except Exception:
-                return None
+        if not obj.verification_document:
+            return None
+        request = self.context.get('request')
+        if not request or not request.user or not request.user.is_authenticated:
+            return None
+        if getattr(request.user, 'role', None) == 'ADMIN' or request.user.is_staff or request.user.is_superuser:
+            return f"/api/v1/admin/csr/companies/{obj.id}/verification-document/download/"
+        if request.user.id == obj.user_id:
+            return "/api/v1/csr/profile/verification-document/download/"
         return None
 
 
@@ -279,6 +297,8 @@ class CompanyCSRPreferenceSerializer(serializers.ModelSerializer):
             'company',
             'company_name',
             'preferred_categories',
+            'preferred_subcategories',
+            'preferred_area_types',
             'preferred_states',
             'preferred_districts',
             'is_nationwide',
@@ -300,11 +320,32 @@ class CompanyCSRPreferenceSerializer(serializers.ModelSerializer):
 
     def validate_preferred_categories(self, value):
         if not isinstance(value, list):
-            raise serializers.ValidationError(_('preferred_categories must be a list of Schedule VII category keys.'))
-        valid_choices = set(ScheduleVIICategory.values)
+            raise serializers.ValidationError(_('preferred_categories must be a list of category keys.'))
+        from projects.models import ProjectCategory
+        valid_choices = set(ScheduleVIICategory.values) | set(ProjectCategory.values)
         for cat in value:
             if cat not in valid_choices:
-                raise serializers.ValidationError(_(f"'{cat}' is not a valid Schedule VII category."))
+                raise serializers.ValidationError(_(f"'{cat}' is not a valid category key."))
+        return value
+
+    def validate_preferred_subcategories(self, value):
+        if not isinstance(value, list):
+            raise serializers.ValidationError(_('preferred_subcategories must be a list of subcategory keys.'))
+        from projects.models import ProjectSubcategory
+        valid_choices = set(ProjectSubcategory.values)
+        for sub in value:
+            if sub not in valid_choices:
+                raise serializers.ValidationError(_(f"'{sub}' is not a valid subcategory key."))
+        return value
+
+    def validate_preferred_area_types(self, value):
+        if not isinstance(value, list):
+            raise serializers.ValidationError(_('preferred_area_types must be a list of area types.'))
+        from projects.models import AreaType
+        valid_choices = set(AreaType.values)
+        for at in value:
+            if at not in valid_choices:
+                raise serializers.ValidationError(_(f"'{at}' is not a valid area type (Allowed: RURAL, URBAN)."))
         return value
 
     def validate_preferred_beneficiaries(self, value):

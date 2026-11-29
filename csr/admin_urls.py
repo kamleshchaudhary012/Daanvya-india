@@ -11,6 +11,7 @@ from csr.views.admin_views import (
     # Company Moderation (#37 - #41)
     AdminCompanyListView,
     AdminCompanyDetailView,
+    AdminCompanyVerificationDocumentDownloadView,
     AdminCompanyApproveView,
     AdminCompanyRejectView,
     AdminCompanySuspendView,
@@ -42,6 +43,7 @@ urlpatterns = [
     # Corporate Verification Queue (#37 - #41)
     path('companies/', AdminCompanyListView.as_view(), name='csr-admin-companies-list'),
     path('companies/<uuid:id>/', AdminCompanyDetailView.as_view(), name='csr-admin-company-detail'),
+    path('companies/<uuid:id>/verification-document/download/', AdminCompanyVerificationDocumentDownloadView.as_view(), name='csr-admin-company-verification-doc-download'),
     path('companies/<uuid:id>/approve/', AdminCompanyApproveView.as_view(), name='csr-admin-company-approve'),
     path('companies/<uuid:id>/reject/', AdminCompanyRejectView.as_view(), name='csr-admin-company-reject'),
     path('companies/<uuid:id>/suspend/', AdminCompanySuspendView.as_view(), name='csr-admin-company-suspend'),

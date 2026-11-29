@@ -70,9 +70,11 @@ INSTALLED_APPS = [
     'grievances',
     'analytics',
     'projects',
+    'locations',
 
     #all url check
    'django_extensions',
+   'storages',
 
 ]
 
@@ -163,6 +165,38 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+# AWS S3 & Storage Configuration (Phase 10)
+USE_S3 = os.getenv('USE_S3', 'False').strip().lower() in ('true', '1', 'yes')
+
+if USE_S3:
+    AWS_ACCESS_KEY_ID = os.getenv('AWS_ACCESS_KEY_ID', '')
+    AWS_SECRET_ACCESS_KEY = os.getenv('AWS_SECRET_ACCESS_KEY', '')
+    AWS_STORAGE_BUCKET_NAME = os.getenv('AWS_STORAGE_BUCKET_NAME', '')
+    AWS_S3_REGION_NAME = os.getenv('AWS_S3_REGION_NAME', 'ap-south-1')
+    AWS_S3_SIGNATURE_VERSION = 's3v4'
+    AWS_DEFAULT_ACL = 'private'
+    AWS_QUERYSTRING_AUTH = True
+    AWS_QUERYSTRING_EXPIRE = int(os.getenv('AWS_QUERYSTRING_EXPIRE', 900))
+    AWS_S3_FILE_OVERWRITE = False
+
+    STORAGES = {
+        "default": {
+            "BACKEND": "DaanProject.storage_backends.PrivateMediaStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+else:
+    STORAGES = {
+        "default": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
 
 # CORS & CSRF Configuration
 CORS_ALLOWED_ORIGINS = [
@@ -182,8 +216,20 @@ REST_FRAMEWORK = {
         'rest_framework.authentication.SessionAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
-        'rest_framework.permissions.AllowAny',
+        'rest_framework.permissions.IsAuthenticated',
     ],
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': os.getenv('THROTTLE_ANON_RATE', '200/minute'),
+        'user': os.getenv('THROTTLE_USER_RATE', '1000/minute'),
+        'login': os.getenv('THROTTLE_LOGIN_RATE', '10/minute'),
+        'register': os.getenv('THROTTLE_REGISTER_RATE', '10/minute'),
+        'password_reset': os.getenv('THROTTLE_PASSWORD_RESET_RATE', '5/minute'),
+        'sensitive_action': os.getenv('THROTTLE_SENSITIVE_RATE', '30/minute'),
+    },
 }
 
 # SimpleJWT Configuration
@@ -243,7 +289,21 @@ EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
 EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'False').lower() in ('true', '1', 't')
 EMAIL_USE_SSL = os.getenv('EMAIL_USE_SSL', 'False').lower() in ('true', '1', 't')
 EMAIL_TIMEOUT = int(os.getenv('EMAIL_TIMEOUT', '10'))
-DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'DaanGives <noreply@daangives.org>')
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'DAANVYA INDIA <noreply@daanvya.org>')
+
+# Celery Task Queue Configuration — Phase 10
+CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://localhost:6379/0')
+CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', 'redis://localhost:6379/0')
+CELERY_ACCEPT_CONTENT = ['json']
+CELERY_TASK_SERIALIZER = 'json'
+CELERY_RESULT_SERIALIZER = 'json'
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_ENABLE_UTC = True
+# Safe development fallback:
+# When CELERY_TASK_ALWAYS_EAGER is True, tasks execute locally and synchronously without needing Redis.
+# In production with Redis running, set CELERY_TASK_ALWAYS_EAGER=False.
+CELERY_TASK_ALWAYS_EAGER = os.getenv('CELERY_TASK_ALWAYS_EAGER', 'True').lower() in ('true', '1', 't')
+CELERY_TASK_EAGER_PROPAGATES = True
 
 # ==============================================================================
 # RAZORPAY PAYMENT GATEWAY SETTINGS (Phase 4.2)

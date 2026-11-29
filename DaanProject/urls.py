@@ -2,6 +2,17 @@ from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
+from django.http import JsonResponse
+from django.db import connection
+
+def healthz(request):
+    """Production and container orchestrator health check endpoint."""
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+        return JsonResponse({"status": "ok", "database": "connected"}, status=200)
+    except Exception as e:
+        return JsonResponse({"status": "error", "database": str(e)}, status=503)
 
 from campaigns.monetary_views import (
     RazorpayWebhookView,
@@ -19,6 +30,7 @@ from campaigns.monetary_views import (
 )
 
 urlpatterns = [
+    path('healthz/', healthz, name='healthz'),
     path('admin/', admin.site.urls),
     path('api/v1/', include('users.urls')),
     path('api/v1/projects/', include('projects.urls')),
@@ -35,6 +47,7 @@ urlpatterns = [
     path('api/v1/donor/monetary-donations/', include('campaigns.monetary_donor_urls')),
     path('api/v1/grievances/', include('grievances.urls')),
     path('api/v1/analytics/', include('analytics.urls')),
+    path('api/v1/locations/', include('locations.urls')),
     path('api/v1/ngo/monetary-donations/', NGOMonetaryDonationListView.as_view(), name='ngo_monetary_donations_direct'),
     path('api/v1/ngo/monetary-donations/<uuid:id>/receipt-pdf/', NGOMonetaryDonationReceiptPdfView.as_view(), name='ngo_monetary_donation_receipt_pdf_direct'),
     path('api/v1/ngo/monetary-donations/<uuid:pk>/receipt-pdf/', NGOMonetaryDonationReceiptPdfView.as_view(), name='ngo_monetary_donation_receipt_pdf_direct_pk'),

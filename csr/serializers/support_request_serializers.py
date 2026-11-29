@@ -24,15 +24,23 @@ PHONE_REGEX = re.compile(r'^[\+\d\s\-]{7,20}$')
 class CSRSupportRequestCreateSerializer(serializers.ModelSerializer):
     """
     Writable serializer for submitting a Corporate Support Request (Expression of Interest).
+    Supports submitting interest on either a CSRRequirement or a verified Project.
     Validates minimum proposed funding (₹1,000) and contact information.
     Server-managed fields (company, status, rejection_reason, etc.) are strictly read-only.
     """
+    requirement = serializers.CharField(required=False, allow_null=True)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    proposed_funding = serializers.DecimalField(max_digits=14, decimal_places=2, required=False)
+    proposed_funding_amount = serializers.DecimalField(max_digits=14, decimal_places=2, required=False, write_only=True)
+
     class Meta:
         model = CSRSupportRequest
         fields = [
             'id',
             'requirement',
+            'project_id',
             'proposed_funding',
+            'proposed_funding_amount',
             'support_type',
             'spoc_name',
             'spoc_email',
@@ -48,6 +56,11 @@ class CSRSupportRequestCreateSerializer(serializers.ModelSerializer):
         ]
 
     def validate_proposed_funding(self, value):
+        if value is not None and value < Decimal('1000.00'):
+            raise serializers.ValidationError(_('Proposed funding amount must be at least ₹1,000.00.'))
+        return value
+
+    def validate_proposed_funding_amount(self, value):
         if value is not None and value < Decimal('1000.00'):
             raise serializers.ValidationError(_('Proposed funding amount must be at least ₹1,000.00.'))
         return value
@@ -70,11 +83,33 @@ class CSRSupportRequestCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(_('Expression of interest message cannot be blank.'))
         return value.strip()
 
+    def validate(self, attrs):
+        req_val = attrs.get('requirement')
+        proj_val = attrs.get('project_id')
+        if not req_val and not proj_val:
+            raise serializers.ValidationError({
+                'project_id': _('Either a project or requirement identifier must be provided.'),
+            })
+
+        funding = attrs.get('proposed_funding')
+        if funding is None:
+            funding = attrs.get('proposed_funding_amount')
+        if funding is None:
+            raise serializers.ValidationError({
+                'proposed_funding': _('Proposed CSR funding amount is required.'),
+            })
+        attrs['proposed_funding'] = funding
+
+        return attrs
+
 
 class CSRSupportRequestReadSerializer(serializers.ModelSerializer):
     """
     Representation serializer for Corporate outbox, NGO inbox, and Admin inspection.
     """
+    project = serializers.UUIDField(source='project.id', read_only=True, allow_null=True)
+    project_id = serializers.UUIDField(source='project.id', read_only=True, allow_null=True)
+    project_title = serializers.CharField(source='project.title', read_only=True, allow_null=True)
     company_name = serializers.CharField(source='company.company_name', read_only=True)
     company_city = serializers.CharField(source='company.city', read_only=True)
     company_state = serializers.CharField(source='company.state', read_only=True)
@@ -90,6 +125,9 @@ class CSRSupportRequestReadSerializer(serializers.ModelSerializer):
         model = CSRSupportRequest
         fields = [
             'id',
+            'project',
+            'project_id',
+            'project_title',
             'company',
             'company_name',
             'company_name_snapshot',

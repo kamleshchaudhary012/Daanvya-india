@@ -4,8 +4,8 @@ CSR Matchmaking Engine Service — Phase CSR-2.6
 Pure, deterministic, and explainable algorithmic scoring engine that ranks
 CSRRequirements against corporate CompanyCSRPreference configurations.
 
-Mathematical Formula (CSR-2.0 Section 11):
-  Total Score = S_cat (35%) + S_loc (25%) + S_bud (20%) + S_dem (10%) + S_dur (10%)
+Mathematical Formula:
+  Total Score = S_cat (40%) + S_loc (30%) + S_bud (20%) + S_dur (10%)
   Where Total Score in [0.0, 100.0].
 """
 
@@ -88,36 +88,36 @@ def _calculate_project_duration_months(requirement: CSRRequirement) -> int:
 
 def _score_category(preference: Optional[CompanyCSRPreference], requirement: CSRRequirement) -> Tuple[float, Optional[str]]:
     """
-    Category Sub-score (max 35 pts):
-      - In preferred_categories: 35 pts
-      - preferred_categories empty: 25 pts
+    Category Sub-score (max 40 pts):
+      - In preferred_categories: 40 pts
+      - preferred_categories empty: 28 pts
       - Mismatch: 0 pts
     """
     category = getattr(requirement, 'schedule_vii_category', '')
     preferred = getattr(preference, 'preferred_categories', []) if preference else []
 
     if not preferred:
-        return 25.0, "Company has no category restriction configured."
+        return 28.0, "Company has no category restriction configured."
 
     if category in preferred:
         readable_cat = category.replace('_', ' ').title()
-        return 35.0, f"Schedule VII category matches '{readable_cat}'."
+        return 40.0, f"Schedule VII category matches '{readable_cat}'."
 
     return 0.0, None
 
 
 def _score_location(preference: Optional[CompanyCSRPreference], requirement: CSRRequirement) -> Tuple[float, Optional[str]]:
     """
-    Location Sub-score (max 25 pts) in priority order:
-      1. Exact District Match: 25 pts
-      2. Corporate Nationwide preference (is_nationwide=True): 22 pts
-      3. State Match / Multi-District scope: 20 pts
-      4. Corporate No Location Preference (has_no_location_pref=True or unconfigured): 20 pts
-      5. State match but different district: 15 pts
+    Location Sub-score (max 30 pts) in priority order:
+      1. Exact District Match: 30 pts
+      2. Corporate Nationwide preference (is_nationwide=True): 26 pts
+      3. State Match / Multi-District scope: 24 pts
+      4. Corporate No Location Preference (has_no_location_pref=True or unconfigured): 24 pts
+      5. State match but different district: 18 pts
       6. Mismatch: 0 pts
     """
     if not preference:
-        return 20.0, "Company has no location restriction configured."
+        return 24.0, "Company has no location restriction configured."
 
     is_nationwide = getattr(preference, 'is_nationwide', False)
     has_no_pref = getattr(preference, 'has_no_location_pref', False)
@@ -134,24 +134,24 @@ def _score_location(preference: Optional[CompanyCSRPreference], requirement: CSR
     district_match = any(d in pref_districts for d in all_req_districts if d)
     if pref_districts and district_match:
         matched_dist = getattr(requirement, 'district', '').title()
-        return 25.0, f"Requirement located in preferred district: {matched_dist}."
+        return 30.0, f"Requirement located in preferred district: {matched_dist}."
 
     # 2. Nationwide preference
     if is_nationwide:
-        return 22.0, "Company has nationwide location scope preference."
+        return 26.0, "Company has nationwide location scope preference."
 
     # 3. State Match with multi-district or exact state list match
     state_matched = req_state in pref_states if pref_states else False
     if state_matched and req_scope == LocationScope.MULTI_DISTRICT:
-        return 20.0, f"Multi-district project in preferred state: {getattr(requirement, 'state', '').title()}."
+        return 24.0, f"Multi-district project in preferred state: {getattr(requirement, 'state', '').title()}."
 
     # 4. No Location Preference configured
     if has_no_pref or (not pref_states and not pref_districts):
-        return 20.0, "Company has no location restriction configured."
+        return 24.0, "Company has no location restriction configured."
 
     # 5. State match with different district
     if state_matched:
-        return 15.0, f"State matches preferred state: {getattr(requirement, 'state', '').title()}."
+        return 18.0, f"State matches preferred state: {getattr(requirement, 'state', '').title()}."
 
     # 6. Complete mismatch
     return 0.0, None
@@ -211,23 +211,11 @@ def _score_budget(preference: Optional[CompanyCSRPreference], requirement: CSRRe
     return 0.0, None
 
 
-def _score_demographic(preference: Optional[CompanyCSRPreference], requirement: CSRRequirement) -> Tuple[float, Optional[str]]:
+def _score_demographic(preference: Optional[CompanyCSRPreference] = None, requirement: Optional[CSRRequirement] = None) -> Tuple[float, Optional[str]]:
     """
-    Beneficiary Demographic Sub-score (max 10 pts):
-      - In preferred_beneficiaries: 10 pts
-      - preferred_beneficiaries empty: 8 pts
-      - Mismatch: 0 pts
+    Deprecated: Beneficiary demographic scoring removed from Company Match Preferences.
+    Returns 0.0 for backwards compatibility.
     """
-    demographic = getattr(requirement, 'beneficiary_demographic', '')
-    preferred = getattr(preference, 'preferred_beneficiaries', []) if preference else []
-
-    if not preferred:
-        return 8.0, "Company has no beneficiary demographic restriction configured."
-
-    if demographic in preferred:
-        readable_dem = demographic.replace('_', ' ').title()
-        return 10.0, f"Target demographic matches '{readable_dem}'."
-
     return 0.0, None
 
 
@@ -275,14 +263,12 @@ def calculate_match_score(
     s_cat, reason_cat = _score_category(preference, requirement)
     s_loc, reason_loc = _score_location(preference, requirement)
     s_bud, reason_budget = _score_budget(preference, requirement)
-    s_dem, reason_dem = _score_demographic(preference, requirement)
     s_dur, reason_dur = _score_duration(preference, requirement)
 
     breakdown = {
         'category': round(float(s_cat), 2),
         'location': round(float(s_loc), 2),
         'budget': round(float(s_bud), 2),
-        'demographic': round(float(s_dem), 2),
         'duration': round(float(s_dur), 2),
     }
 
@@ -291,7 +277,7 @@ def calculate_match_score(
 
     # Collect explainability reasons for non-zero scores
     reasons: List[str] = []
-    for r in [reason_cat, reason_loc, reason_budget, reason_dem, reason_dur]:
+    for r in [reason_cat, reason_loc, reason_budget, reason_dur]:
         if r:
             reasons.append(r)
 

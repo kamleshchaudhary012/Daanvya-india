@@ -11,4 +11,10 @@ sqlparse==0.6.0
 razorpay==2.0.1
 requests==2.34.2
 reportlab==5.0.1
+celery==5.7.0
+redis==8.1.0
+packaging==26.3
+django-storages==1.14.6
+boto3==1.43.126
+
 

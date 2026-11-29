@@ -38,11 +38,11 @@ class CSRMatchResultSerializer(serializers.Serializer):
             raise serializers.ValidationError(_('breakdown must be a dictionary of sub-scores.'))
 
         max_weights = {
-            'category': 35.0,
-            'location': 25.0,
+            'category': 40.0,
+            'location': 30.0,
             'budget': 20.0,
-            'demographic': 10.0,
             'duration': 10.0,
+            'demographic': 10.0,
         }
 
         for key, max_val in max_weights.items():

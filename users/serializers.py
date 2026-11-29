@@ -1,4 +1,5 @@
 import re
+from django.utils import timezone
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -195,6 +196,24 @@ class UserRegisterSerializer(serializers.ModelSerializer):
                     verification_status=CompanyVerificationStatus.DRAFT,
                 )
                 CompanyCSRPreference.objects.get_or_create(company=company)
+
+            elif user.role == User.Role.NGO:
+                from ngo.models import NGOProfile, NGOVerification
+                ngo_name = org_name or user.full_name or user.email.split('@')[0]
+                if not hasattr(user, 'ngo_profile'):
+                    profile = NGOProfile.objects.create(
+                        user=user,
+                        legal_name=ngo_name,
+                        display_name=ngo_name,
+                        category=NGOProfile.Category.OTHER,
+                        description=f'Initial draft registration profile for {ngo_name}. Pending legal details.',
+                        year_established=timezone.now().year,
+                        official_email=user.email,
+                        official_phone=user.phone or '+919999999999',
+                        status=NGOProfile.Status.DRAFT,
+                        is_active=False,
+                    )
+                    NGOVerification.objects.get_or_create(ngo=profile)
 
         return user
 

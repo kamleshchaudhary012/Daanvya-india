@@ -16,6 +16,7 @@ Routes for Admin NGO Verification & Review APIs:
 """
 
 from django.urls import path
+from ngo.views import NGODocumentDownloadView
 from ngo.admin_views import (
     NGOAdminQueueView,
     NGOAdminDetailView,
@@ -28,6 +29,7 @@ from ngo.admin_views import (
     NGOAdminReopenView,
     NGOAdminHistoryView,
     NGOAdminRecordManualGovCheckView,
+    NGOAdminDocumentReviewView,
 )
 
 urlpatterns = [
@@ -42,4 +44,6 @@ urlpatterns = [
     path('<uuid:pk>/unsuspend/', NGOAdminUnsuspendView.as_view(), name='ngo_admin_unsuspend'),
     path('<uuid:pk>/reopen/', NGOAdminReopenView.as_view(), name='ngo_admin_reopen'),
     path('<uuid:pk>/history/', NGOAdminHistoryView.as_view(), name='ngo_admin_history'),
+    path('documents/<uuid:pk>/download/', NGODocumentDownloadView.as_view(), name='ngo_admin_document_download'),
+    path('documents/<uuid:pk>/review/', NGOAdminDocumentReviewView.as_view(), name='ngo_admin_document_review'),
 ]

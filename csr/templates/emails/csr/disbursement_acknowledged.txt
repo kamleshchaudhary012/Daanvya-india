@@ -1,4 +1,4 @@
-DaanGives • CSR Connect
+DAANVYA INDIA • CSR & Social Impact
 =======================
 NGO Payment Receipt Status Update
 
@@ -17,5 +17,5 @@ Please log in to your company CSR portal to view the updated reconciliation doss
 {{ cta_url }}
 
 ---
-DaanGives CSR Connect • Transparent Corporate Philanthropy
-Contact: support@daangives.org
+DAANVYA INDIA • A Transparent CSR & Social Impact Platform
+Contact: support@daanvya.org

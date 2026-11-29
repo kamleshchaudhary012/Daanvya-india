@@ -7,9 +7,11 @@ NGO review acceptance workflows, and automated partnership initialization.
 
 from datetime import timedelta
 from decimal import Decimal
+import re
 from typing import Optional, Dict, Any, Tuple
-from django.db import transaction
+from django.db import models, transaction
 from django.utils import timezone
+from django.utils.text import slugify
 from django.contrib.auth import get_user_model
 
 from ngo.models import NGOProfile
@@ -115,21 +117,138 @@ def _is_support_request_participant(user, request: CSRSupportRequest) -> bool:
     return False
 
 
+def get_or_create_csr_requirement_for_project(project) -> CSRRequirement:
+    """
+    Get or create an OPEN_FOR_CSR CSRRequirement linked to a verified Project.
+    Preserves Schedule VII statutory mapping, NGO ownership, and budgets.
+    """
+    from projects.models import CATEGORY_SCHEDULE_VII_MAP, AreaType
+    from csr.models import (
+        ScheduleVIICategory,
+        LocationScope,
+        BeneficiaryDemographic,
+    )
+
+    # 1. Check if an active CSRRequirement already links to this project
+    existing = CSRRequirement.objects.filter(
+        project=project,
+        status=CSRRequirementStatus.OPEN_FOR_CSR,
+    ).first()
+    if existing:
+        return existing
+
+    # 2. Check if any CSRRequirement links to this project
+    existing_any = CSRRequirement.objects.filter(project=project).first()
+    if existing_any:
+        return existing_any
+
+    # 3. Create a statutory CSRRequirement representing this verified project
+    schedule_vii_cat = project.schedule_vii_category
+    if not schedule_vii_cat or schedule_vii_cat not in dict(ScheduleVIICategory.choices):
+        schedule_vii_cat = CATEGORY_SCHEDULE_VII_MAP.get(project.category, ScheduleVIICategory.RURAL_DEVELOPMENT)
+
+    base_slug = slugify(f"{project.title}-{str(project.id)[:8]}")
+    slug = base_slug[:255]
+    counter = 1
+    while CSRRequirement.objects.filter(slug=slug).exists():
+        suffix = f"-{counter}"
+        slug = f"{base_slug[:255-len(suffix)]}{suffix}"
+        counter += 1
+
+    budget = project.estimated_cost
+    if budget < Decimal('10000.00'):
+        budget = Decimal('10000.00')
+
+    required_funding = (
+        project.required_csr_funding
+        if (project.required_csr_funding and project.required_csr_funding > 0)
+        else project.estimated_cost
+    )
+    if required_funding < Decimal('10000.00'):
+        required_funding = Decimal('10000.00')
+
+    timeline_months = project.timeline_months if project.timeline_months and project.timeline_months > 0 else 6
+    start_date = timezone.now().date()
+    expected_completion = start_date + timedelta(days=timeline_months * 30)
+
+    demographic = (
+        BeneficiaryDemographic.URBAN_POOR
+        if getattr(project, 'area_type', None) == AreaType.URBAN
+        else BeneficiaryDemographic.RURAL_COMMUNITIES
+    )
+
+    requirement = CSRRequirement(
+        project=project,
+        ngo=project.organization,
+        created_by=project.posted_by,
+        title=project.title[:255],
+        slug=slug,
+        schedule_vii_category=schedule_vii_cat,
+        state=project.location_state or 'Unknown',
+        district=project.location_district or 'Unknown',
+        location_scope=LocationScope.SPECIFIC_DISTRICT,
+        beneficiary_demographic=demographic,
+        target_beneficiary_count=max(project.beneficiaries_count, 1),
+        summary=project.short_summary[:500] if project.short_summary else project.title[:500],
+        detailed_description=project.description or project.short_summary or project.title,
+        expected_outcomes=project.expected_impact or project.objectives or project.description or 'Community impact',
+        total_estimated_budget=budget,
+        required_csr_funding=required_funding,
+        committed_funding=Decimal('0.00'),
+        start_date=start_date,
+        expected_completion_date=expected_completion,
+        status=CSRRequirementStatus.OPEN_FOR_CSR,
+    )
+    requirement.save()
+    return requirement
+
+
 def create_support_request(
     company_user,
     requirement_id: Any,
     data: Dict[str, Any],
+    is_project: bool = False,
 ) -> CSRSupportRequest:
     """
-    Create a new Expression of Interest (EOI) / CSRSupportRequest for a requirement.
-    Requirement must be in OPEN_FOR_CSR status.
+    Create a new Expression of Interest (EOI) / CSRSupportRequest for a requirement or project.
+    Requirement/Project must be verified and eligible to receive corporate CSR interest.
     """
+    from projects.models import Project, ProjectStatus
+
     company = _validate_verified_company_user(company_user)
 
-    try:
-        requirement = CSRRequirement.objects.select_related('ngo').get(id=requirement_id)
-    except (CSRRequirement.DoesNotExist, ValueError):
-        raise CSRNotFoundError("CSR requirement not found.", code="requirement_not_found")
+    project_obj = None
+    requirement = None
+
+    # Step 1: Check if identifier resolves to a Project
+    if is_project or Project.objects.filter(id=requirement_id).exists():
+        project_obj = Project.objects.select_related('organization', 'posted_by').filter(id=requirement_id).first()
+        if not project_obj:
+            raise CSRNotFoundError("This project is currently unavailable. Please refresh the marketplace and try again.", code="project_not_found")
+        if project_obj.status != ProjectStatus.VERIFIED:
+            raise CSRValidationError(
+                "This project is not currently eligible to receive CSR interest. Only verified projects can receive corporate expressions of interest.",
+                code="project_not_eligible",
+            )
+        requirement = get_or_create_csr_requirement_for_project(project_obj)
+    else:
+        # Step 2: Try resolving as CSRRequirement
+        try:
+            requirement = CSRRequirement.objects.select_related('ngo', 'project').get(id=requirement_id)
+            project_obj = requirement.project
+        except (CSRRequirement.DoesNotExist, ValueError):
+            # Check if identifier exists in Project
+            proj = Project.objects.select_related('organization', 'posted_by').filter(id=requirement_id).first()
+            if proj:
+                if proj.status != ProjectStatus.VERIFIED:
+                    raise CSRValidationError(
+                        "This project is not currently eligible to receive CSR interest. Only verified projects can receive corporate expressions of interest.",
+                        code="project_not_eligible",
+                    )
+                project_obj = proj
+                requirement = get_or_create_csr_requirement_for_project(proj)
+            else:
+                raise CSRNotFoundError("This project is currently unavailable. Please refresh the marketplace and try again.", code="target_not_found")
 
     if requirement.status != CSRRequirementStatus.OPEN_FOR_CSR:
         raise CSRStateError(
@@ -137,38 +256,86 @@ def create_support_request(
             code="requirement_not_open",
         )
 
-    # Check for existing active/pending support request
-    if CSRSupportRequest.objects.filter(
-        company=company,
-        requirement=requirement,
-        status=CSRSupportRequestStatus.PENDING_NGO_REVIEW,
-    ).exists():
+    # Step 3: Prevent duplicate active/pending submissions
+    dup_filter = models.Q(company=company, requirement=requirement, status=CSRSupportRequestStatus.PENDING_NGO_REVIEW)
+    if project_obj:
+        dup_filter |= models.Q(company=company, project=project_obj, status=CSRSupportRequestStatus.PENDING_NGO_REVIEW)
+    if CSRSupportRequest.objects.filter(dup_filter).exists():
         raise CSRConflictError(
-            "An active support request from your company is already pending review for this requirement.",
+            "An active expression of interest from your company is already pending review for this project.",
             code="duplicate_pending_request",
         )
 
+    # Step 4: Validate required fields and funding amount
     sanitized_data = {
         k: v for k, v in data.items()
         if k not in {
-            'id', 'company', 'requirement', 'company_name_snapshot', 'status',
+            'id', 'company', 'requirement', 'project', 'project_id', 'company_name_snapshot', 'status',
             'rejection_reason', 'withdrawal_reason', 'reviewed_by', 'reviewed_at',
             'expires_at', 'created_at', 'updated_at',
         }
     }
 
-    required_fields = ['spoc_name', 'spoc_email', 'proposed_funding', 'support_type', 'message']
-    missing = [f for f in required_fields if not sanitized_data.get(f)]
-    if missing:
+    funding_raw = sanitized_data.get('proposed_funding') or sanitized_data.get('proposed_funding_amount')
+    if funding_raw is None:
         raise CSRValidationError(
-            f"Missing required fields: {', '.join(missing)}",
-            code="missing_required_fields",
-            details={"missing_fields": missing},
+            "Proposed CSR funding amount is required.",
+            code="missing_funding",
+            details={"proposed_funding": ["Proposed CSR funding amount is required."]},
         )
-
-    funding_dec = Decimal(str(sanitized_data['proposed_funding']))
+    try:
+        funding_dec = Decimal(str(funding_raw))
+    except Exception:
+        raise CSRValidationError(
+            "Invalid funding amount.",
+            code="invalid_funding",
+            details={"proposed_funding": ["Enter a valid numeric funding amount."]},
+        )
     if funding_dec < Decimal('1000.00'):
-        raise CSRValidationError("proposed_funding must be at least ₹1,000.00.", code="funding_too_low")
+        raise CSRValidationError(
+            "Proposed CSR funding amount must be at least ₹1,000.00.",
+            code="funding_too_low",
+            details={"proposed_funding": ["Proposed CSR funding amount must be at least ₹1,000.00."]},
+        )
+    sanitized_data['proposed_funding'] = funding_dec
+    sanitized_data.pop('proposed_funding_amount', None)
+
+    # Validate SPOC fields
+    spoc_name = str(sanitized_data.get('spoc_name') or '').strip()
+    if not spoc_name:
+        raise CSRValidationError(
+            "Corporate SPOC name cannot be blank.",
+            code="missing_spoc_name",
+            details={"spoc_name": ["Corporate SPOC name cannot be blank."]},
+        )
+    sanitized_data['spoc_name'] = spoc_name
+
+    spoc_email = str(sanitized_data.get('spoc_email') or '').strip()
+    if not spoc_email:
+        raise CSRValidationError(
+            "Corporate email address cannot be blank.",
+            code="missing_spoc_email",
+            details={"spoc_email": ["Corporate email address cannot be blank."]},
+        )
+    sanitized_data['spoc_email'] = spoc_email
+
+    spoc_phone = str(sanitized_data.get('spoc_phone') or '').strip()
+    if not spoc_phone or not re.match(r'^[\+\d\s\-]{7,20}$', spoc_phone):
+        raise CSRValidationError(
+            "Enter a valid contact phone number (7–20 digits/characters).",
+            code="invalid_spoc_phone",
+            details={"spoc_phone": ["Enter a valid contact phone number (7–20 digits/characters)."]},
+        )
+    sanitized_data['spoc_phone'] = spoc_phone
+
+    message = str(sanitized_data.get('message') or '').strip()
+    if not message:
+        raise CSRValidationError(
+            "Partnership message cannot be blank.",
+            code="missing_message",
+            details={"message": ["Partnership message cannot be blank."]},
+        )
+    sanitized_data['message'] = message
 
     expires_at = timezone.now() + timedelta(days=60)
 
@@ -176,12 +343,13 @@ def create_support_request(
         support_req = CSRSupportRequest(
             company=company,
             requirement=requirement,
+            project=project_obj,
             company_name_snapshot=company.company_name,
             status=CSRSupportRequestStatus.PENDING_NGO_REVIEW,
             expires_at=expires_at,
             **sanitized_data,
         )
-        support_req.full_clean(exclude=['company', 'requirement'])
+        support_req.full_clean(exclude=['company', 'requirement', 'project'])
         support_req.save()
 
         record_verification_event(

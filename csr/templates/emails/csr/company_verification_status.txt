@@ -1,4 +1,4 @@
-DaanGives • CSR Connect
+DAANVYA INDIA • CSR & Social Impact
 =======================
 Company CSR Verification: {{ status }}
 
@@ -19,5 +19,5 @@ Access your dashboard:
 {{ cta_url }}
 
 ---
-DaanGives CSR Connect • Transparent Corporate Philanthropy
-Contact: support@daangives.org
+DAANVYA INDIA • A Transparent CSR & Social Impact Platform
+Contact: support@daanvya.org

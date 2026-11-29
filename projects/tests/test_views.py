@@ -12,6 +12,8 @@ from projects.models import (
     ProjectDocument,
     ProjectMilestone,
     ProjectCategory,
+    ProjectSubcategory,
+    AreaType,
     ProjectStatus,
     ProjectDocumentType,
 )
@@ -74,11 +76,14 @@ class ProjectAPIViewTests(TestCase):
             "title": "Solar Powered Irrigation Pump for 120 Marginal Farmers",
             "short_summary": "Installation of 5HP community solar water pump.",
             "description": "Will irrigate 65 acres of collective farmland during drought season.",
-            "category": "RURAL",
+            "category": "AGRICULTURE",
+            "subcategory": "WATER_HARVESTING",
+            "area_type": "RURAL",
             "location_state": "Maharashtra",
             "location_district": "Pune",
+            "location_taluka": "Junnar",
             "location_village": "Junnar",
-            "location_pincode": "410502",
+            "location_pincode": "401502",
             "beneficiaries_count": 550,
             "beneficiaries_description": "120 small and marginal farmer households",
             "estimated_cost": "750000.00",
@@ -134,9 +139,12 @@ class ProjectAPIViewTests(TestCase):
             "title": "Corporate Project Posting Attempt",
             "short_summary": "Invalid attempt",
             "description": "Description",
-            "category": "RURAL",
+            "category": "AGRICULTURE",
+            "subcategory": "WATER_HARVESTING",
+            "area_type": "RURAL",
             "location_state": "Maharashtra",
             "location_district": "Pune",
+            "location_taluka": "Junnar",
             "location_village": "Junnar",
             "location_pincode": "410502",
             "estimated_cost": "500000.00",
@@ -152,7 +160,9 @@ class ProjectAPIViewTests(TestCase):
             description='Desc 1',
             posted_by=self.village_user,
             organization=self.ngo_profile,
-            category=ProjectCategory.RURAL,
+            category=ProjectCategory.AGRICULTURE,
+            subcategory=ProjectSubcategory.WATER_HARVESTING,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Junnar',
@@ -166,6 +176,8 @@ class ProjectAPIViewTests(TestCase):
             posted_by=self.village_user,
             organization=self.ngo_profile,
             category=ProjectCategory.HEALTH,
+            subcategory=ProjectSubcategory.HIV_HEALTHCARE,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Junnar',
@@ -178,7 +190,9 @@ class ProjectAPIViewTests(TestCase):
             description='Other desc',
             posted_by=self.other_village_user,
             organization=self.other_ngo_profile,
-            category=ProjectCategory.EDUCATION,
+            category=ProjectCategory.CULTURE,
+            subcategory=ProjectSubcategory.HERITAGE_CONSERVATION,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Nashik',
             location_village='Dindori',
@@ -201,7 +215,9 @@ class ProjectAPIViewTests(TestCase):
             description='Draft details',
             posted_by=self.village_user,
             organization=self.ngo_profile,
-            category=ProjectCategory.RURAL,
+            category=ProjectCategory.AGRICULTURE,
+            subcategory=ProjectSubcategory.WATER_HARVESTING,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Junnar',
@@ -228,6 +244,8 @@ class ProjectAPIViewTests(TestCase):
             posted_by=self.village_user,
             organization=self.ngo_profile,
             category=ProjectCategory.HEALTH,
+            subcategory=ProjectSubcategory.HIV_HEALTHCARE,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Junnar',
@@ -266,7 +284,9 @@ class ProjectAPIViewTests(TestCase):
             description='Drought proofing.',
             posted_by=self.village_user,
             organization=self.ngo_profile,
-            category=ProjectCategory.RURAL,
+            category=ProjectCategory.AGRICULTURE,
+            subcategory=ProjectSubcategory.WATER_HARVESTING,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Junnar',
@@ -296,7 +316,9 @@ class ProjectAPIViewTests(TestCase):
             description='Overhead storage and gravity distribution.',
             posted_by=self.village_user,
             organization=self.ngo_profile,
-            category=ProjectCategory.RURAL,
+            category=ProjectCategory.AGRICULTURE,
+            subcategory=ProjectSubcategory.WATER_HARVESTING,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Junnar',
@@ -325,7 +347,9 @@ class ProjectAPIViewTests(TestCase):
             description='Electrification of 80 remote homes.',
             posted_by=self.village_user,
             organization=self.ngo_profile,
-            category=ProjectCategory.ENVIRONMENT,
+            category=ProjectCategory.AGRICULTURE,
+            subcategory=ProjectSubcategory.WATER_STORAGE,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Junnar',
@@ -339,7 +363,9 @@ class ProjectAPIViewTests(TestCase):
             description='Draft desc',
             posted_by=self.village_user,
             organization=self.ngo_profile,
-            category=ProjectCategory.RURAL,
+            category=ProjectCategory.AGRICULTURE,
+            subcategory=ProjectSubcategory.WATER_HARVESTING,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Junnar',
@@ -355,6 +381,15 @@ class ProjectAPIViewTests(TestCase):
         project_ids = [p['id'] for p in list_res.data]
         self.assertIn(str(verified_project.id), project_ids)
         self.assertNotIn(str(draft_project.id), project_ids)
+
+        # Test search filtering (regression test for organization display_name / legal_name lookup)
+        search_res = self.client.get('/api/v1/projects/public/?search=Solar')
+        self.assertEqual(search_res.status_code, status.HTTP_200_OK)
+        self.assertIn(str(verified_project.id), [p['id'] for p in search_res.data])
+
+        search_ngo_res = self.client.get(f'/api/v1/projects/public/?search={self.ngo_profile.display_name}')
+        self.assertEqual(search_ngo_res.status_code, status.HTTP_200_OK)
+        self.assertIn(str(verified_project.id), [p['id'] for p in search_ngo_res.data])
 
         detail_res = self.client.get(f'/api/v1/projects/public/{verified_project.id}/')
         self.assertEqual(detail_res.status_code, status.HTTP_200_OK)
@@ -372,7 +407,9 @@ class ProjectAPIViewTests(TestCase):
                 description='Draft description',
                 posted_by=self.village_user,
                 organization=self.ngo_profile,
-                category=ProjectCategory.EDUCATION,
+                category=ProjectCategory.HEALTH,
+                subcategory=ProjectSubcategory.MENTAL_HEALTHCARE,
+                area_type=AreaType.RURAL,
                 location_state='Maharashtra',
                 location_district='Pune',
                 location_village='Junnar',
@@ -387,6 +424,8 @@ class ProjectAPIViewTests(TestCase):
             posted_by=self.village_user,
             organization=self.ngo_profile,
             category=ProjectCategory.HEALTH,
+            subcategory=ProjectSubcategory.HIV_HEALTHCARE,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Junnar',
@@ -421,7 +460,9 @@ class ProjectAPIViewTests(TestCase):
             description='Digital literacy for tribal students',
             posted_by=self.village_user,
             organization=self.ngo_profile,
-            category=ProjectCategory.EDUCATION,
+            category=ProjectCategory.CULTURE,
+            subcategory=ProjectSubcategory.HERITAGE_CONSERVATION,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Junnar',
@@ -513,7 +554,9 @@ class ProjectAPIViewTests(TestCase):
             description='Detailed skill program for students.',
             posted_by=self.village_user,
             organization=self.ngo_profile,
-            category=ProjectCategory.EDUCATION,
+            category=ProjectCategory.CULTURE,
+            subcategory=ProjectSubcategory.HERITAGE_CONSERVATION,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Baramati',
@@ -585,7 +628,9 @@ class ProjectAPIViewTests(TestCase):
             description='Water distribution network across 3 hamlets.',
             posted_by=self.village_user,
             organization=self.ngo_profile,
-            category=ProjectCategory.RURAL,
+            category=ProjectCategory.AGRICULTURE,
+            subcategory=ProjectSubcategory.WATER_HARVESTING,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Pune',
             location_village='Baramati',
@@ -599,7 +644,9 @@ class ProjectAPIViewTests(TestCase):
             description='5kW solar plant for rural school.',
             posted_by=self.village_user,
             organization=self.ngo_profile,
-            category=ProjectCategory.EDUCATION,
+            category=ProjectCategory.CULTURE,
+            subcategory=ProjectSubcategory.HERITAGE_CONSERVATION,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Kolhapur',
             location_village='Shirol',
@@ -614,6 +661,8 @@ class ProjectAPIViewTests(TestCase):
             posted_by=self.village_user,
             organization=self.ngo_profile,
             category=ProjectCategory.HEALTH,
+            subcategory=ProjectSubcategory.HIV_HEALTHCARE,
+            area_type=AreaType.RURAL,
             location_state='Maharashtra',
             location_district='Sangli',
             location_village='Miraj',
@@ -662,5 +711,124 @@ class ProjectAPIViewTests(TestCase):
         res_history = self.client.get(f'/api/v1/admin/projects/{proj1.id}/history/')
         self.assertEqual(res_history.status_code, status.HTTP_200_OK)
         self.assertIsInstance(res_history.data, list)
+
+    def test_project_categories_endpoint_comprehensive(self):
+        """
+        Verify GET /api/v1/projects/categories/ returns all 16 categories,
+        Schedule VII mappings, and area types.
+        """
+        res = self.client.get('/api/v1/projects/categories/')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertIn('categories', res.data)
+        self.assertIn('area_types', res.data)
+        self.assertIn('schedule_vii_categories', res.data)
+
+        categories = res.data['categories']
+        self.assertEqual(len(categories), 16)
+        cat_keys = [c['key'] for c in categories]
+        self.assertIn('HEALTH', cat_keys)
+        self.assertIn('HUNGER_NUTRITION', cat_keys)
+        self.assertIn('EDUCATION', cat_keys)
+        self.assertIn('AGRICULTURE', cat_keys)
+        self.assertIn('TECH_RESEARCH', cat_keys)
+
+        # Verify Schedule VII mapping is returned
+        health_cat = next(c for c in categories if c['key'] == 'HEALTH')
+        self.assertEqual(health_cat['schedule_vii_category'], 'ERADICATING_HUNGER')
+        tech_cat = next(c for c in categories if c['key'] == 'TECH_RESEARCH')
+        self.assertEqual(tech_cat['schedule_vii_category'], 'TECHNOLOGY_INCUBATORS')
+
+        # Verify subcategories are present
+        self.assertGreater(len(health_cat['subcategories']), 0)
+        sub_keys = [s['key'] for s in health_cat['subcategories']]
+        self.assertIn('HIV_HEALTHCARE', sub_keys)
+
+    def test_public_project_csr_funding_filters_and_preferences(self):
+        """
+        Verify filtering by min_required_csr, max_required_csr, and match_preferences.
+        """
+        from csr.models import CompanyProfile, CompanyCSRPreference, CompanyVerificationStatus
+        company_user = User.objects.create_user(
+            email='csr_head@tatacsr.org',
+            password='Password123!',
+            full_name='Ratan Tata',
+            role='COMPANY'
+        )
+        company = CompanyProfile.objects.create(
+            user=company_user,
+            company_name='Tata Sons CSR',
+            legal_name='Tata Sons Private Limited',
+            cin_number='L12345MH2010PLC123456',
+            pan_number='AAACT1234C',
+            contact_email='csr_head@tatacsr.org',
+            contact_person_name='Ratan Tata',
+            contact_person_designation='Director',
+            contact_phone='+919876543210',
+            registered_address='Bombay House, Mumbai',
+            city='Mumbai',
+            state='Maharashtra',
+            pincode='400001',
+            verification_status=CompanyVerificationStatus.APPROVED,
+        )
+        CompanyCSRPreference.objects.create(
+            company=company,
+            preferred_categories=['HEALTH', 'HUNGER_NUTRITION'],
+            preferred_subcategories=['HIV_HEALTHCARE'],
+            preferred_area_types=['RURAL'],
+            preferred_states=['Maharashtra'],
+            min_budget=Decimal('100000.00'),
+            max_budget=Decimal('600000.00'),
+        )
+
+        p1 = Project.objects.create(
+            title='Rural HIV Clinic',
+            short_summary='HIV care in rural Pune',
+            description='Detailed clinic support',
+            posted_by=self.village_user,
+            organization=self.ngo_profile,
+            category=ProjectCategory.HEALTH,
+            subcategory=ProjectSubcategory.HIV_HEALTHCARE,
+            area_type=AreaType.RURAL,
+            location_state='Maharashtra',
+            location_district='Pune',
+            location_village='Baramati',
+            location_pincode='413102',
+            estimated_cost=Decimal('500000.00'),
+            required_csr_funding=Decimal('450000.00'),
+            status=ProjectStatus.VERIFIED,
+        )
+        p2 = Project.objects.create(
+            title='Urban Sports Center',
+            short_summary='Sports facility in Mumbai',
+            description='Sports arena',
+            posted_by=self.village_user,
+            organization=self.ngo_profile,
+            category=ProjectCategory.SPORTS,
+            subcategory=ProjectSubcategory.SPORTS_PLAYGROUND_INFRA,
+            area_type=AreaType.URBAN,
+            location_state='Maharashtra',
+            location_district='Mumbai',
+            location_city='Mumbai',
+            location_pincode='400001',
+            estimated_cost=Decimal('2000000.00'),
+            required_csr_funding=Decimal('1800000.00'),
+            status=ProjectStatus.VERIFIED,
+        )
+
+        # Test min_required_csr and max_required_csr
+        res_csr = self.client.get('/api/v1/projects/public/?min_required_csr=1000000')
+        self.assertEqual(res_csr.status_code, status.HTTP_200_OK)
+        csr_ids = [p['id'] for p in res_csr.data]
+        self.assertIn(str(p2.id), csr_ids)
+        self.assertNotIn(str(p1.id), csr_ids)
+
+        # Test match_preferences=true for company user
+        self.client.force_authenticate(user=company_user)
+        res_pref = self.client.get('/api/v1/projects/public/?match_preferences=true')
+        self.assertEqual(res_pref.status_code, status.HTTP_200_OK)
+        pref_ids = [p['id'] for p in res_pref.data]
+        self.assertIn(str(p1.id), pref_ids)
+        self.assertNotIn(str(p2.id), pref_ids)
+
 
 

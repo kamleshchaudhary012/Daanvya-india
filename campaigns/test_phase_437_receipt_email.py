@@ -193,7 +193,7 @@ class Phase437ReceiptEmailTests(TestCase):
         # PDF Attachment verification
         self.assertEqual(len(sent_msg.attachments), 1)
         filename, content, mime = sent_msg.attachments[0]
-        self.assertTrue(filename.startswith('DaanGives_Receipt_'))
+        self.assertTrue(filename.startswith('Daanvya_Receipt_'))
         self.assertTrue(filename.endswith('.pdf'))
         self.assertEqual(mime, 'application/pdf')
         self.assertTrue(len(content) > 1000)

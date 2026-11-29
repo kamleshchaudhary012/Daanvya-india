@@ -228,7 +228,8 @@ def update_company_preferences(user, data: Dict[str, Any]) -> CompanyCSRPreferen
     sanitized_data = {
         k: v for k, v in data.items()
         if k in {
-            'preferred_categories', 'preferred_states', 'preferred_districts',
+            'preferred_categories', 'preferred_subcategories', 'preferred_area_types',
+            'preferred_states', 'preferred_districts',
             'is_nationwide', 'has_no_location_pref', 'min_budget', 'max_budget',
             'preferred_duration_months', 'preferred_beneficiaries',
         }

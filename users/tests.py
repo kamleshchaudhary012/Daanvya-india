@@ -216,6 +216,8 @@ class PasswordResetAPITests(APITestCase):
     """Test suite for Password Reset Request and Password Reset Confirmation APIs."""
 
     def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
         self.request_url = reverse('auth_password_reset')
         self.confirm_url = reverse('auth_password_reset_confirm')
         self.login_url = reverse('auth_login')
@@ -235,7 +237,7 @@ class PasswordResetAPITests(APITestCase):
         self.assertNotIn("token", response.data)  # Token must NOT be returned in API
         self.assertNotIn("uid", response.data)
         self.assertEqual(len(mail.outbox), 1)
-        self.assertIn("Reset your DaanGives password", mail.outbox[0].subject)
+        self.assertIn("Reset your DAANVYA INDIA password", mail.outbox[0].subject)
 
     def test_request_reset_unknown_email_account_enumeration_protection(self):
         """Verify password reset with unknown email returns identical generic 200 response to prevent enumeration."""

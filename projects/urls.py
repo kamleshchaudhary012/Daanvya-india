@@ -1,6 +1,7 @@
 from django.urls import path, include
 from .views import (
     ProjectCreateView,
+    ProjectCategoriesView,
     MyProjectListView,
     ProjectDetailView,
     ProjectSubmitView,
@@ -21,6 +22,7 @@ app_name = 'projects'
 urlpatterns = [
     # Village endpoints
     path('', ProjectCreateView.as_view(), name='project_create'),
+    path('categories/', ProjectCategoriesView.as_view(), name='project_categories'),
     path('me/', MyProjectListView.as_view(), name='my_projects'),
     path('public/', PublicProjectListView.as_view(), name='public_project_list'),
     path('public/<uuid:id>/', PublicProjectDetailView.as_view(), name='public_project_detail'),

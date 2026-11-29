@@ -92,9 +92,9 @@ def make_ngo_profile(user=None, **kwargs):
             'darpan_id': f'GJ/2020/{uuid.uuid4().hex[:7]}',
             'pan_number': generate_valid_pan(),
             'has_12a': True,
-            'twelve_a_number': '12A-TEST-123',
+            'twelve_a_number': f'12A-{uuid.uuid4().hex[:8].upper()}',
             'has_80g': True,
-            'eighty_g_number': '80G-TEST-123',
+            'eighty_g_number': f'80G-{uuid.uuid4().hex[:8].upper()}',
             'has_csr_1': True,
             'csr_registration_number': f'CSR{uuid.uuid4().hex[:8].upper()}',
         }
@@ -128,6 +128,7 @@ def make_company_profile(user=None, **kwargs):
         'pincode': '400051',
         'annual_csr_budget': Decimal('5000000.00'),
         'verification_status': CompanyVerificationStatus.DRAFT,
+        'verification_document': SimpleUploadedFile("cert.pdf", b"%PDF-1.4 mock cert", content_type="application/pdf"),
     }
     defaults.update(kwargs)
     return CompanyProfile.objects.create(user=user, **defaults)

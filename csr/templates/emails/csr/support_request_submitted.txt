@@ -1,4 +1,4 @@
-DaanGives • CSR Connect
+DAANVYA INDIA • CSR & Social Impact
 =======================
 New CSR Support Request Received
 
@@ -16,5 +16,5 @@ Review the support request on the portal:
 {{ cta_url }}
 
 ---
-DaanGives CSR Connect • Transparent Corporate Philanthropy
-Contact: support@daangives.org
+DAANVYA INDIA • A Transparent CSR & Social Impact Platform
+Contact: support@daanvya.org

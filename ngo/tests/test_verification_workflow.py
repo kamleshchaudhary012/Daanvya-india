@@ -39,7 +39,13 @@ from ngo.services.verification_service import (
     record_ngo_manual_verification,
 )
 from ngo.serializers import NGOPublicSerializer
-from projects.models import Project, ProjectStatus
+from projects.models import (
+    Project,
+    ProjectStatus,
+    ProjectCategory,
+    ProjectSubcategory,
+    AreaType,
+)
 from projects.serializers import ProjectListSerializer, ProjectDetailSerializer
 from ngo.tests.helpers import (
     make_user,
@@ -334,9 +340,12 @@ class NGOVerificationWorkflowTests(TestCase):
             posted_by=self.ngo_user,
             title='Clean Drinking Water Initiative',
             short_summary='Providing clean water units to primary schools.',
-            category='HEALTH',
+            category=ProjectCategory.HEALTH,
+            subcategory=ProjectSubcategory.HIV_HEALTHCARE,
+            area_type=AreaType.RURAL,
             location_state='Gujarat',
             location_district='Patan',
+            location_taluka='Sidhpur',
             location_village='Sidhpur',
             estimated_cost=250000,
             timeline_months=6,

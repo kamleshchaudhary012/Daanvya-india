@@ -7,6 +7,7 @@ change requests, and real-time multi-dimensional financial reconciliation dossie
 """
 
 import os
+import re
 from decimal import Decimal
 from django.db import transaction
 from django.db.models import Sum, Q
@@ -100,18 +101,24 @@ def record_csr_disbursement(user, partnership_id, data, evidence_file=None):
         if partnership.status in (CSRPartnershipStatus.CANCELLED, CSRPartnershipStatus.TERMINATED):
             raise CSRStateError("Cannot report disbursements for a cancelled or terminated partnership.", code="invalid_partnership_state")
 
-        transfer_reference = str(data.get('transfer_reference') or '').strip()
-        if transfer_reference:
-            # Prevent duplicate UTR submissions across non-rejected records for this partnership
-            existing_ref = CSRDisbursement.objects.filter(
-                partnership=partnership,
-                transfer_reference__iexact=transfer_reference
-            ).exclude(review_status=CSRDisbursementReviewStatus.REJECTED).exists()
-            if existing_ref:
-                raise CSRValidationError(
-                    f"A disbursement with UTR / reference '{transfer_reference}' has already been reported.",
-                    code="duplicate_transfer_reference"
-                )
+        transfer_reference = str(data.get('transfer_reference') or '').strip().upper()
+        if not transfer_reference:
+            raise CSRValidationError("Bank UTR / transfer reference number is required.", code="missing_transfer_reference")
+        if not re.match(r'^[A-Za-z0-9\-_]{6,30}$', transfer_reference):
+            raise CSRValidationError(
+                "Invalid transfer reference format. Expected 6-30 alphanumeric characters.",
+                code="invalid_transfer_reference_format"
+            )
+
+        # Prevent duplicate UTR submissions platform-wide across non-rejected records
+        existing_ref = CSRDisbursement.objects.filter(
+            transfer_reference__iexact=transfer_reference
+        ).exclude(review_status=CSRDisbursementReviewStatus.REJECTED).exists()
+        if existing_ref:
+            raise CSRValidationError(
+                f"A disbursement with UTR / reference '{transfer_reference}' has already been reported.",
+                code="duplicate_transfer_reference"
+            )
 
         disbursement_date = data.get('disbursement_date') or timezone.now().date()
         payment_mode = data.get('payment_mode') or 'NEFT'
@@ -189,7 +196,20 @@ def review_csr_disbursement(user, disbursement_id, decision, review_notes=""):
             raise CSRNotFoundError("Disbursement record not found.", code="disbursement_not_found")
 
         old_status = disbursement.review_status
-        new_status = CSRDisbursementReviewStatus.VERIFIED if decision_norm == 'VERIFY' else CSRDisbursementReviewStatus.REJECTED
+        if decision_norm == 'VERIFY':
+            if not disbursement.evidence_document:
+                raise CSRValidationError(
+                    "Cannot verify disbursement without supporting bank transfer evidence document.",
+                    code="missing_evidence_document"
+                )
+            if not disbursement.transfer_reference or not re.match(r'^[A-Za-z0-9\-_]{6,30}$', disbursement.transfer_reference.strip()):
+                raise CSRValidationError(
+                    "Cannot verify disbursement without a valid bank UTR / transfer reference.",
+                    code="missing_transfer_reference"
+                )
+            new_status = CSRDisbursementReviewStatus.VERIFIED
+        else:
+            new_status = CSRDisbursementReviewStatus.REJECTED
 
         disbursement.review_status = new_status
         disbursement.reviewed_by = user
@@ -1048,7 +1068,7 @@ def get_partnership_reconciliation_dossier(user, partnership_id, request=None, c
         "audit_timeline": audit_timeline,
         "audit_history": audit_timeline,
         "statutory_disclosure": (
-            "Direct Corporate-to-NGO Bank Transfer: DaanGives does not collect, hold, or escrow CSR funds. "
+            "Direct Corporate-to-NGO Bank Transfer: DAANVYA INDIA does not collect, hold, or escrow CSR funds. "
             "Reported disbursements represent bilateral bank wires with uploaded transfer advice and are independently "
             "cross-referenced against NGO bank receipts, evidence reviews, and project vouchers. Evidence review by platform "
             "reviewers confirms receipt documentation on file and does not constitute independent banking API confirmation."

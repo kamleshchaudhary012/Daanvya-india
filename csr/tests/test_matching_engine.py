@@ -73,27 +73,27 @@ class MatchmakingEngineSubScoreTests(TestCase):
         return make_csr_requirement(**defaults)
 
     # -----------------------------------------------------------------------
-    # 1. Category Sub-score (max 35)
+    # 1. Category Sub-score (max 40)
     # -----------------------------------------------------------------------
 
     def test_category_exact_match(self):
-        """Category in preferred_categories awards 35 points."""
+        """Category in preferred_categories awards 40 points."""
         self.pref.preferred_categories = [ScheduleVIICategory.PROMOTING_EDUCATION]
         self.pref.save()
 
         req = self._make_req(schedule_vii_category=ScheduleVIICategory.PROMOTING_EDUCATION)
         result = calculate_match_score(self.pref, req)
-        self.assertEqual(result.breakdown['category'], 35.0)
+        self.assertEqual(result.breakdown['category'], 40.0)
         self.assertTrue(any("category matches" in r.lower() for r in result.reasons))
 
     def test_category_empty_preference_fallback(self):
-        """Empty preferred_categories awards 25 points fallback."""
+        """Empty preferred_categories awards 28 points fallback."""
         self.pref.preferred_categories = []
         self.pref.save()
 
         req = self._make_req(schedule_vii_category=ScheduleVIICategory.ERADICATING_HUNGER)
         result = calculate_match_score(self.pref, req)
-        self.assertEqual(result.breakdown['category'], 25.0)
+        self.assertEqual(result.breakdown['category'], 28.0)
         self.assertTrue(any("no category restriction" in r.lower() for r in result.reasons))
 
     def test_category_mismatch(self):
@@ -106,33 +106,33 @@ class MatchmakingEngineSubScoreTests(TestCase):
         self.assertEqual(result.breakdown['category'], 0.0)
 
     # -----------------------------------------------------------------------
-    # 2. Location Sub-score (max 25)
+    # 2. Location Sub-score (max 30)
     # -----------------------------------------------------------------------
 
     def test_location_exact_district_match(self):
-        """Exact district match in preferred_districts awards 25 points."""
+        """Exact district match in preferred_districts awards 30 points."""
         self.pref.preferred_districts = ['Pune']
         self.pref.preferred_states = ['Maharashtra']
         self.pref.save()
 
         req = self._make_req(state='Maharashtra', district='Pune')
         result = calculate_match_score(self.pref, req)
-        self.assertEqual(result.breakdown['location'], 25.0)
+        self.assertEqual(result.breakdown['location'], 30.0)
         self.assertTrue(any("preferred district" in r.lower() for r in result.reasons))
 
     def test_location_nationwide_preference(self):
-        """Nationwide corporate preference awards 22 points."""
+        """Nationwide corporate preference awards 26 points."""
         self.pref.is_nationwide = True
         self.pref.preferred_districts = []
         self.pref.save()
 
         req = self._make_req(state='Odisha', district='Cuttack')
         result = calculate_match_score(self.pref, req)
-        self.assertEqual(result.breakdown['location'], 22.0)
+        self.assertEqual(result.breakdown['location'], 26.0)
         self.assertTrue(any("nationwide" in r.lower() for r in result.reasons))
 
     def test_location_multi_district_state_match(self):
-        """Multi-district project matching preferred state awards 20 points."""
+        """Multi-district project matching preferred state awards 24 points."""
         self.pref.is_nationwide = False
         self.pref.preferred_states = ['Maharashtra']
         self.pref.preferred_districts = []
@@ -144,10 +144,10 @@ class MatchmakingEngineSubScoreTests(TestCase):
             location_scope=LocationScope.MULTI_DISTRICT,
         )
         result = calculate_match_score(self.pref, req)
-        self.assertEqual(result.breakdown['location'], 20.0)
+        self.assertEqual(result.breakdown['location'], 24.0)
 
     def test_location_no_preference_fallback(self):
-        """No location preference configured awards 20 points fallback."""
+        """No location preference configured awards 24 points fallback."""
         self.pref.has_no_location_pref = True
         self.pref.is_nationwide = False
         self.pref.preferred_states = []
@@ -156,10 +156,10 @@ class MatchmakingEngineSubScoreTests(TestCase):
 
         req = self._make_req(state='Karnataka', district='Bengaluru')
         result = calculate_match_score(self.pref, req)
-        self.assertEqual(result.breakdown['location'], 20.0)
+        self.assertEqual(result.breakdown['location'], 24.0)
 
     def test_location_state_match_different_district(self):
-        """State match with non-matching district awards 15 points."""
+        """State match with non-matching district awards 18 points."""
         self.pref.is_nationwide = False
         self.pref.has_no_location_pref = False
         self.pref.preferred_states = ['Maharashtra']
@@ -168,7 +168,7 @@ class MatchmakingEngineSubScoreTests(TestCase):
 
         req = self._make_req(state='Maharashtra', district='Pune', location_scope=LocationScope.SPECIFIC_DISTRICT)
         result = calculate_match_score(self.pref, req)
-        self.assertEqual(result.breakdown['location'], 15.0)
+        self.assertEqual(result.breakdown['location'], 18.0)
 
     def test_location_mismatch(self):
         """Geographical mismatch awards 0 points."""
@@ -237,35 +237,17 @@ class MatchmakingEngineSubScoreTests(TestCase):
         self.assertEqual(result.breakdown['budget'], 0.0)
 
     # -----------------------------------------------------------------------
-    # 4. Demographic Sub-score (max 10)
+    # 4. Demographic Sub-score (removed from matchmaking engine)
     # -----------------------------------------------------------------------
 
-    def test_demographic_exact_match(self):
-        """Demographic in preferred_beneficiaries awards 10 points."""
+    def test_demographic_excluded_from_matching_breakdown(self):
+        """Demographic is not included in breakdown and awards 0 points."""
         self.pref.preferred_beneficiaries = [BeneficiaryDemographic.CHILDREN_EDUCATION]
         self.pref.save()
 
         req = self._make_req(beneficiary_demographic=BeneficiaryDemographic.CHILDREN_EDUCATION)
         result = calculate_match_score(self.pref, req)
-        self.assertEqual(result.breakdown['demographic'], 10.0)
-
-    def test_demographic_empty_preference_fallback(self):
-        """Empty preferred_beneficiaries awards 8 points fallback."""
-        self.pref.preferred_beneficiaries = []
-        self.pref.save()
-
-        req = self._make_req(beneficiary_demographic=BeneficiaryDemographic.ELDERLY_CARE)
-        result = calculate_match_score(self.pref, req)
-        self.assertEqual(result.breakdown['demographic'], 8.0)
-
-    def test_demographic_mismatch(self):
-        """Demographic mismatch awards 0 points."""
-        self.pref.preferred_beneficiaries = [BeneficiaryDemographic.WOMEN_EMPOWERMENT]
-        self.pref.save()
-
-        req = self._make_req(beneficiary_demographic=BeneficiaryDemographic.ELDERLY_CARE)
-        result = calculate_match_score(self.pref, req)
-        self.assertEqual(result.breakdown['demographic'], 0.0)
+        self.assertNotIn('demographic', result.breakdown)
 
     # -----------------------------------------------------------------------
     # 5. Duration Sub-score (max 10)
@@ -363,22 +345,21 @@ class MatchmakingEngineCompositeAndRankingTests(TestCase):
         return make_csr_requirement(**defaults)
 
     def test_perfect_100_composite_score(self):
-        """Requirement matching all 5 preferred dimensions yields exactly 100.0."""
+        """Requirement matching all 4 preferred dimensions yields exactly 100.0."""
         req = self._make_req("Perfect Match Project")
         result = calculate_match_score(self.company, req)
 
         self.assertEqual(result.match_score, 100.0)
         self.assertEqual(result.breakdown, {
-            'category': 35.0,
-            'location': 25.0,
+            'category': 40.0,
+            'location': 30.0,
             'budget': 20.0,
-            'demographic': 10.0,
             'duration': 10.0,
         })
-        self.assertEqual(len(result.reasons), 5)
+        self.assertEqual(len(result.reasons), 4)
 
     def test_all_zero_mismatch_score(self):
-        """Requirement failing all 5 dimensions yields 0.0 without errors."""
+        """Requirement failing all 4 dimensions yields duration deviation score without errors."""
         today = date.today()
         req = self._make_req(
             "Complete Mismatch Project",
@@ -396,7 +377,7 @@ class MatchmakingEngineCompositeAndRankingTests(TestCase):
         self.assertEqual(result.breakdown['category'], 0.0)
         self.assertEqual(result.breakdown['location'], 0.0)
         self.assertEqual(result.breakdown['budget'], 0.0)
-        self.assertEqual(result.breakdown['demographic'], 0.0)
+        self.assertNotIn('demographic', result.breakdown)
         self.assertEqual(result.breakdown['duration'], 3.0)
         self.assertEqual(result.match_score, 3.0)
 

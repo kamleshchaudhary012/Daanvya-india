@@ -12,17 +12,21 @@ Security Enforced:
 """
 
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import ValidationError, PermissionDenied
 
-from ngo.models import NGOProfile, NGOVerificationHistory
+from ngo.models import NGOProfile, NGOVerificationHistory, NGODocument
 from ngo.permissions import IsAdminUser
 from ngo.serializers import (
     NGOAdminSerializer,
     NGOVerificationHistorySerializer,
+    NGODocumentSerializer,
 )
 from ngo.services.verification_service import (
     change_ngo_verification_status,
@@ -158,6 +162,40 @@ class NGOAdminApproveView(APIView):
         if not profile:
             return Response({'detail': 'NGO application not found.'}, status=status.HTTP_404_NOT_FOUND)
 
+        # Statutory and prerequisite validation before approval
+        legal = getattr(profile, 'legal_info', None)
+        if not legal or not getattr(legal, 'pan_number', None):
+            return Response(
+                {'detail': 'NGO cannot be approved without complete legal information (including PAN).'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        bank = getattr(profile, 'bank_info', None)
+        if not bank or not getattr(bank, 'account_number', None) or not getattr(bank, 'ifsc_code', None):
+            return Response(
+                {'detail': 'NGO cannot be approved without complete bank account details.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Check for unverified shared bank accounts
+        from ngo.models import NGOBankInfo
+        shared_accounts = NGOBankInfo.objects.filter(
+            account_number=bank.account_number,
+            ifsc_code=bank.ifsc_code
+        ).exclude(ngo=profile)
+        if shared_accounts.exists() and not bank.is_verified:
+            return Response(
+                {'detail': 'Shared accounts must be explicitly verified before approval.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        address = getattr(profile, 'address', None)
+        if not address or not getattr(address, 'state', None) or not getattr(address, 'pincode', None):
+            return Response(
+                {'detail': 'NGO cannot be approved without registered address information.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         reason = request.data.get('reason', 'Application approved by admin.')
         verify_csr = bool(request.data.get('verify_csr', False))
         csr_notes = request.data.get('csr_notes', '')
@@ -173,8 +211,9 @@ class NGOAdminApproveView(APIView):
             )
         except StatusTransitionError as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-        except ValidationError as e:
-            return Response(e.detail if hasattr(e, 'detail') else {'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except (ValidationError, DjangoValidationError) as e:
+            msg = e.message if hasattr(e, 'message') else (e.detail if hasattr(e, 'detail') else str(e))
+            return Response({'detail': msg}, status=status.HTTP_400_BAD_REQUEST)
 
         profile.refresh_from_db()
         serializer = NGOAdminSerializer(profile)
@@ -414,4 +453,42 @@ class NGOAdminRecordManualGovCheckView(APIView):
         profile.refresh_from_db()
         serializer = NGOAdminSerializer(profile)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+class NGOAdminDocumentReviewView(APIView):
+    """
+    POST /api/v1/admin/ngos/documents/<uuid:pk>/review/
+    Allows Admin to review an individual document (approve, reject, or request correction).
+    """
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, pk):
+        doc = get_object_or_404(NGODocument, pk=pk)
+        action = request.data.get('action', '').strip().upper()
+        reason = request.data.get('rejection_reason') or request.data.get('notes', '')
+
+        if action == 'APPROVE':
+            doc.is_verified = True
+            doc.verified_by = request.user
+            doc.verified_at = timezone.now()
+            doc.rejection_reason = ''
+            doc.save(update_fields=['is_verified', 'verified_by', 'verified_at', 'rejection_reason'])
+            return Response({
+                'detail': f'Document {doc.get_document_type_display()} verified successfully.',
+                'document': NGODocumentSerializer(doc).data
+            }, status=status.HTTP_200_OK)
+        elif action in ('REJECT', 'REQUEST_CORRECTION'):
+            if not reason.strip():
+                return Response({'detail': 'A reason is required when rejecting or requesting correction for a document.'}, status=status.HTTP_400_BAD_REQUEST)
+            doc.is_verified = False
+            doc.verified_by = request.user
+            doc.verified_at = timezone.now()
+            doc.rejection_reason = reason.strip()
+            doc.save(update_fields=['is_verified', 'verified_by', 'verified_at', 'rejection_reason'])
+            return Response({
+                'detail': f'Document {doc.get_document_type_display()} updated with correction request.',
+                'document': NGODocumentSerializer(doc).data
+            }, status=status.HTTP_200_OK)
+        else:
+            return Response({'detail': "Invalid action. Allowed: 'APPROVE', 'REJECT', 'REQUEST_CORRECTION'."}, status=status.HTTP_400_BAD_REQUEST)
 

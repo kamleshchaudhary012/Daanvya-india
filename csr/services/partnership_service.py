@@ -167,6 +167,7 @@ def create_partnership_from_request(
             ngo=support_request.requirement.ngo,
             requirement=support_request.requirement,
             support_request=support_request,
+            project=getattr(support_request, 'project', None),
             partnership_code=code,
             agreed_funding_amount=funding_dec,
             disbursed_amount_reported=Decimal('0.00'),
@@ -397,6 +398,7 @@ def record_off_platform_disbursement(
     partnership_id: Any,
     disbursed_amount: Any,
     notes: str = "",
+    transfer_reference: str = "",
 ) -> CSRPartnership:
     """
     Record an informational off-platform corporate bank disbursement report.
@@ -408,6 +410,14 @@ def record_off_platform_disbursement(
     amount_dec = Decimal(str(disbursed_amount))
     if amount_dec <= Decimal('0.00'):
         raise CSRValidationError("disbursed_amount must be greater than zero.", code="invalid_disbursement_amount")
+
+    if not transfer_reference:
+        import re
+        match = re.search(r'\b(UTR[A-Za-z0-9\-_]{6,30})\b', notes, re.IGNORECASE)
+        if match:
+            transfer_reference = match.group(1).upper()
+        else:
+            transfer_reference = f"OFFP-{uuid.uuid4().hex[:12].upper()}"
 
     with transaction.atomic():
         try:
@@ -428,6 +438,7 @@ def record_off_platform_disbursement(
             reported_by=user,
             amount=amount_dec,
             currency='INR',
+            transfer_reference=transfer_reference,
             notes=notes,
             review_status=CSRDisbursementReviewStatus.PENDING_REVIEW,
             ngo_acknowledgement_status=CSRNgoAcknowledgementStatus.PENDING_ACKNOWLEDGEMENT,

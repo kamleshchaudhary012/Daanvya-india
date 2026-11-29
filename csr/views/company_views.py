@@ -12,10 +12,13 @@ Key Guarantees:
 5. Standard DRF pagination and search/ordering filters for marketplace browsing.
 """
 
+import os
+import mimetypes
 from decimal import Decimal
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Q, Sum
+from django.http import FileResponse
 from rest_framework import generics, status, filters
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -148,12 +151,32 @@ class CompanyProfileMeView(APIView):
 
 class CompanyVerificationDocumentView(APIView):
     """
-    Endpoint:
-      POST /api/v1/csr/profile/verification-document/
-      Upload or replace statutory verification document (e.g. Certificate of Incorporation).
+    Endpoints:
+      GET  /api/v1/csr/profile/verification-document/ — Securely stream authenticated company verification document.
+      POST /api/v1/csr/profile/verification-document/ — Upload or replace statutory verification document.
     """
     permission_classes = [IsAuthenticated, IsCompanyUser]
-    parser_classes = [MultiPartParser, FormParser]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get(self, request):
+        try:
+            company = get_company_for_user(request.user)
+        except CSRNotFoundError:
+            return Response({'detail': 'Company profile not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if not company.verification_document:
+            return Response({'detail': 'Verification document not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        try:
+            file_handle = company.verification_document.open('rb')
+        except Exception:
+            return Response({'detail': 'File not found on server.'}, status=status.HTTP_404_NOT_FOUND)
+
+        mime_type = mimetypes.guess_type(company.verification_document.name)[0] or 'application/pdf'
+        filename = "Certificate_of_Incorporation.pdf"
+        response = FileResponse(file_handle, content_type=mime_type)
+        response['Content-Disposition'] = f'inline; filename="{filename}"'
+        return response
 
     def post(self, request):
         uploaded_file = request.FILES.get('verification_document') or request.FILES.get('file')
@@ -174,6 +197,14 @@ class CompanyVerificationDocumentView(APIView):
             )
         except CSRServiceError as exc:
             return handle_csr_service_error(exc)
+
+
+class CompanyVerificationDocumentDownloadView(CompanyVerificationDocumentView):
+    """
+    GET /api/v1/csr/profile/verification-document/download/
+    Dedicated secure document download alias for authenticated company owner.
+    """
+    pass
 
 
 class CompanyVerificationSubmitView(APIView):
@@ -489,9 +520,16 @@ class CompanySupportRequestListCreateView(APIView):
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            req_field = serializer.validated_data.get('requirement')
-            requirement_id = getattr(req_field, 'id', req_field)
-            support_request = create_support_request(request.user, requirement_id, serializer.validated_data)
+            project_id = serializer.validated_data.get('project_id')
+            requirement_id = serializer.validated_data.get('requirement')
+            target_id = project_id or requirement_id
+            is_project = bool(project_id)
+            support_request = create_support_request(
+                request.user,
+                target_id,
+                serializer.validated_data,
+                is_project=is_project,
+            )
             transaction.on_commit(
                 lambda: dispatch_csr_notification(
                     CSRNotificationEventType.CSR_SUPPORT_REQUEST_SUBMITTED,

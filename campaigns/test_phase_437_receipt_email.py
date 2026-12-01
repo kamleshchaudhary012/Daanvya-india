@@ -14,8 +14,8 @@ from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 from rest_framework import status
 
+from projects.models import Project
 from campaigns.models import (
-    Campaign,
     MonetaryDonation,
     PaymentTransaction,
     TaxReceiptRecord,
@@ -109,27 +109,28 @@ class Phase437ReceiptEmailTests(TestCase):
             is_staff=True,
         )
 
-        # 5. Create Active Monetary Campaign
-        self.campaign = Campaign.objects.create(
-            ngo=self.ngo,
-            created_by=self.ngo_user,
+        # 5. Create Active Project
+        self.project = Project.objects.create(
+            organization=self.ngo,
+            posted_by=self.ngo_user,
             title='Education For Slum Children',
-            short_description='Providing books and uniforms',
+            short_summary='Providing books and uniforms',
             description='Detailed initiative providing schooling and meals for underprivileged children.',
-            campaign_type=Campaign.CampaignType.MONETARY,
-            target_amount=Decimal('50000.00'),
-            raised_amount=Decimal('0.00'),
-            start_date=self.today,
-            end_date=self.future,
-            status=Campaign.Status.ACTIVE,
-            is_active=True,
+            category='EDUCATION',
+            subcategory='PRIMARY_SECONDARY_EDUCATION',
+            location_state='Maharashtra',
+            location_district='Pune',
+            estimated_cost=Decimal('50000.00'),
+            status=Project.Status.VERIFIED,
         )
+        self.campaign = self.project
 
     def _create_successful_donation(self, donor=None, amount='1500.00', pan='ABCDE1234F'):
         donor = donor or self.donor_user
         receipt_num = f"DG-M-20260902-{uuid.uuid4().hex[:6].upper()}"
         donation = MonetaryDonation.objects.create(
-            campaign=self.campaign,
+            ngo=self.ngo,
+            project=self.project,
             donor=donor,
             amount=Decimal(amount),
             currency='INR',

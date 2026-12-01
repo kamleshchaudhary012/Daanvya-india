@@ -14,6 +14,12 @@ from ngo.views import (
     NGOSubmitView,
     NGOHistoryView,
 )
+from projects.proof_views import (
+    NGODistributionProofListView,
+    NGODistributionProofDetailView,
+    NGODistributionProofCreateView,
+    NGODistributionProofResubmitView,
+)
 
 urlpatterns = [
     path('profile/me/', NGOProfileMeView.as_view(), name='ngo_profile_me'),
@@ -29,5 +35,17 @@ urlpatterns = [
     path('documents/<uuid:pk>/download/', NGODocumentDownloadView.as_view(), name='ngo_document_download'),
     path('submit/', NGOSubmitView.as_view(), name='ngo_submit'),
     path('history/', NGOHistoryView.as_view(), name='ngo_history'),
+
+    # Distribution Proofs / Field Impact Reports
+    path('distribution-proofs/', NGODistributionProofListView.as_view(), name='ngo_distribution_proof_list'),
+    path('distribution-proofs/<uuid:pk>/', NGODistributionProofDetailView.as_view(), name='ngo_distribution_proof_detail'),
+    path('distribution-proofs/<uuid:pk>/resubmit/', NGODistributionProofResubmitView.as_view(), name='ngo_distribution_proof_resubmit'),
+    path('milestones/<uuid:pk>/proofs/', NGODistributionProofCreateView.as_view(), name='ngo_milestone_proof_upload'),
+
+    # Backward compatibility with /api/v1/ngo/campaigns/...
+    path('campaigns/distribution-proofs/', NGODistributionProofListView.as_view(), name='ngo_campaigns_distribution_proof_list'),
+    path('campaigns/distribution-proofs/<uuid:pk>/', NGODistributionProofDetailView.as_view(), name='ngo_campaigns_distribution_proof_detail'),
+    path('campaigns/milestones/<uuid:pk>/proofs/', NGODistributionProofCreateView.as_view(), name='ngo_campaigns_milestone_proof_upload'),
 ]
+
 

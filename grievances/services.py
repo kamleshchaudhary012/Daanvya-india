@@ -236,7 +236,7 @@ class GrievanceService:
             'user',
             'assigned_to',
             'donation',
-            'campaign',
+            'project',
             'partnership',
             'target_ngo',
         ).prefetch_related('responses').order_by('-created_at')
@@ -268,7 +268,7 @@ class GrievanceService:
                 'user',
                 'assigned_to',
                 'donation',
-                'campaign',
+                'project',
                 'partnership',
                 'target_ngo',
             ).prefetch_related('responses').get(pk=ticket_id)

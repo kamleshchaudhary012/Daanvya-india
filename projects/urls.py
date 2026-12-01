@@ -15,6 +15,9 @@ from .views import (
     PublicProjectListView,
     PublicProjectDetailView,
     AdminProjectVerifyView,
+    NGODistributionProofListView,
+    NGODistributionProofDetailView,
+    NGODistributionProofCreateView,
 )
 
 app_name = 'projects'
@@ -33,8 +36,12 @@ urlpatterns = [
     path('<uuid:id>/documents/<uuid:doc_id>/', ProjectDocumentDeleteView.as_view(), name='project_document_delete'),
     path('<uuid:id>/milestones/', ProjectMilestoneCreateView.as_view(), name='project_milestone_create'),
     path('<uuid:id>/milestones/<uuid:mid>/', ProjectMilestoneDeleteView.as_view(), name='project_milestone_delete'),
+    path('milestones/<uuid:pk>/proofs/', NGODistributionProofCreateView.as_view(), name='project_milestone_proof_upload'),
+    path('distribution-proofs/', NGODistributionProofListView.as_view(), name='project_distribution_proof_list'),
+    path('distribution-proofs/<uuid:pk>/', NGODistributionProofDetailView.as_view(), name='project_distribution_proof_detail'),
     path('<uuid:id>/photos/', ProjectPhotoUploadView.as_view(), name='project_photo_upload'),
     path('<uuid:id>/photos/<uuid:photo_id>/', ProjectPhotoDeleteView.as_view(), name='project_photo_delete'),
+
     
     # Admin verification endpoints
     path('<uuid:id>/verify/', AdminProjectVerifyView.as_view(), name='admin_project_verify'),

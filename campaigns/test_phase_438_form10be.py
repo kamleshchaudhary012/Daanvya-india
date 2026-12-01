@@ -12,8 +12,8 @@ from rest_framework import status
 
 from users.models import DonorProfile
 from ngo.models import NGOProfile, NGOLegalInfo, NGOAddress
+from projects.models import Project
 from campaigns.models import (
-    Campaign,
     MonetaryDonation,
     PaymentTransaction,
     TaxReceiptRecord,
@@ -139,27 +139,27 @@ class Phase438Form10BETests(TestCase):
         import datetime
         self.future = self.today + datetime.timedelta(days=30)
 
-        # 6. Active Monetary Campaign for NGO 1
-        self.campaign_1 = Campaign.objects.create(
-            ngo=self.ngo_profile_1,
-            created_by=self.ngo_user_1,
+        # 6. Active Project for NGO 1
+        self.project_1 = Project.objects.create(
+            organization=self.ngo_profile_1,
+            posted_by=self.ngo_user_1,
             title='Educate 100 Children in Need',
-            short_description='Providing books and uniforms',
+            short_summary='Providing books and uniforms',
             description='Detailed initiative providing schooling and meals for underprivileged children.',
-            slug='educate-100-children-in-need-phase438',
-            campaign_type=Campaign.CampaignType.MONETARY,
-            target_amount=Decimal('500000.00'),
-            raised_amount=Decimal('5000.00'),
-            start_date=self.today,
-            end_date=self.future,
-            status=Campaign.Status.ACTIVE,
-            is_active=True,
+            category='EDUCATION',
+            subcategory='PRIMARY_SECONDARY_EDUCATION',
+            location_state='Maharashtra',
+            location_district='Pune',
+            estimated_cost=Decimal('500000.00'),
+            status=Project.Status.VERIFIED,
         )
+        self.campaign_1 = self.project_1
 
         # 7. Successful 80G Monetary Donation
         self.donation_1 = MonetaryDonation.objects.create(
             donor=self.donor_user,
-            campaign=self.campaign_1,
+            ngo=self.ngo_profile_1,
+            project=self.project_1,
             amount=Decimal('5000.00'),
             currency='INR',
             status=MonetaryDonation.Status.SUCCESS,

@@ -3,7 +3,6 @@ from decimal import Decimal, InvalidOperation
 from rest_framework import serializers
 from django.utils.translation import gettext_lazy as _
 from campaigns.models import (
-    Campaign,
     MonetaryDonation,
     PaymentTransaction,
     TaxReceiptRecord,
@@ -12,14 +11,17 @@ from campaigns.models import (
     generate_monetary_receipt_number,
 )
 from ngo.models import NGOProfile
+from projects.models import Project
 
 PAN_REGEX = re.compile(r'^[A-Z]{5}[0-9]{4}[A-Z]{1}$')
+
 
 class MonetaryContributionValidationSerializer(serializers.Serializer):
     amount = serializers.CharField(
         required=True,
         error_messages={'required': _('Contribution amount is required.')},
     )
+    project = serializers.UUIDField(required=False, allow_null=True)
     campaign = serializers.UUIDField(required=False, allow_null=True)
     ngo = serializers.UUIDField(required=False, allow_null=True)
     pan_number = serializers.CharField(required=False, allow_blank=True, max_length=10)
@@ -30,7 +32,6 @@ class MonetaryContributionValidationSerializer(serializers.Serializer):
             raise serializers.ValidationError(_('Minimum monetary contribution amount is ₹10.'))
 
         val_str = str(value).strip()
-        # Reject malformed strings or scientific notation
         if not re.match(r'^\d+(\.\d{1,2})?$', val_str):
             raise serializers.ValidationError(_('Minimum monetary contribution amount is ₹10.'))
 
@@ -56,35 +57,41 @@ class MonetaryContributionValidationSerializer(serializers.Serializer):
         return cleaned
 
     def validate(self, data):
+        project_id = data.get('project')
         campaign_id = data.get('campaign')
         ngo_id = data.get('ngo')
 
-        if campaign_id:
-            try:
-                campaign = Campaign.objects.select_related('ngo').get(pk=campaign_id)
-            except Campaign.DoesNotExist:
-                raise serializers.ValidationError({'campaign': _('The specified campaign does not exist.')})
+        target_id = project_id or campaign_id
 
-            # Check campaign status & active flag
-            if campaign.status != Campaign.Status.ACTIVE or not campaign.is_active:
-                raise serializers.ValidationError({
-                    'campaign': _('The specified campaign is not currently active for donations.')
-                })
+        if target_id:
+            # Check if target_id corresponds to a Project
+            project = Project.objects.select_related('organization').filter(pk=target_id).first()
+            if project:
+                if project.status not in [Project.Status.APPROVED, Project.Status.COMPLETED] or not project.is_active:
+                    raise serializers.ValidationError({
+                        'project': _('The specified project is not currently active for contributions.')
+                    })
+                if project.ngo.status != NGOProfile.Status.APPROVED or not project.ngo.is_active:
+                    raise serializers.ValidationError({
+                        'project': _('The organization running this project is not currently active or verified.')
+                    })
+                data['project_obj'] = project
+                data['ngo_obj'] = project.ngo
+                return data
 
-            # Check NGO status & active flag
-            if campaign.ngo.status != 'APPROVED' or not campaign.ngo.is_active:
-                raise serializers.ValidationError({
-                    'campaign': _('The organization running this campaign is not currently active or verified.')
-                })
+            # Check if target_id corresponds directly to an NGO
+            ngo = NGOProfile.objects.filter(pk=target_id).first()
+            if ngo:
+                if ngo.status != NGOProfile.Status.APPROVED or not ngo.is_active:
+                    raise serializers.ValidationError({
+                        'ngo': _('The specified NGO is not currently active or verified.')
+                    })
+                data['ngo_obj'] = ngo
+                data['project_obj'] = None
+                return data
 
-            # Check campaign_type is MONETARY or HYBRID
-            if campaign.campaign_type not in [Campaign.CampaignType.MONETARY, Campaign.CampaignType.HYBRID]:
-                raise serializers.ValidationError({
-                    'campaign': _('Monetary contributions are not available for material-only campaigns.')
-                })
-
-            data['campaign_obj'] = campaign
-            data['ngo_obj'] = campaign.ngo
+            # If neither project nor NGO was found by ID
+            raise serializers.ValidationError({'project': _('The specified project or organization does not exist.')})
 
         elif ngo_id:
             try:
@@ -92,39 +99,38 @@ class MonetaryContributionValidationSerializer(serializers.Serializer):
             except NGOProfile.DoesNotExist:
                 raise serializers.ValidationError({'ngo': _('The specified NGO does not exist.')})
 
-            if ngo.status != 'APPROVED' or not ngo.is_active:
+            if ngo.status != NGOProfile.Status.APPROVED or not ngo.is_active:
                 raise serializers.ValidationError({
                     'ngo': _('The specified NGO is not currently active or verified.')
                 })
 
-            campaign = Campaign.objects.filter(
-                ngo=ngo,
-                status=Campaign.Status.ACTIVE,
-                is_active=True,
-                campaign_type__in=[Campaign.CampaignType.MONETARY, Campaign.CampaignType.HYBRID]
-            ).order_by('-created_at').first()
-
-            if campaign:
-                data['campaign_obj'] = campaign
             data['ngo_obj'] = ngo
+            data['project_obj'] = Project.objects.filter(
+                organization=ngo,
+                status=Project.Status.VERIFIED
+            ).order_by('-created_at').first()
 
         else:
-            campaign = Campaign.objects.filter(
-                status=Campaign.Status.ACTIVE,
-                is_active=True,
-                ngo__status='APPROVED',
-                ngo__is_active=True,
-                campaign_type__in=[Campaign.CampaignType.MONETARY, Campaign.CampaignType.HYBRID]
+            project = Project.objects.filter(
+                status=Project.Status.VERIFIED,
+                organization__status=NGOProfile.Status.APPROVED,
+                organization__is_active=True
             ).order_by('-created_at').first()
 
-            if campaign:
-                data['campaign_obj'] = campaign
-                data['ngo_obj'] = campaign.ngo
+            if project:
+                data['project_obj'] = project
+                data['ngo_obj'] = project.organization
+            else:
+                ngo = NGOProfile.objects.filter(status=NGOProfile.Status.APPROVED, is_active=True).first()
+                if ngo:
+                    data['ngo_obj'] = ngo
+                    data['project_obj'] = None
 
         return data
 
 
 class MonetaryDonationCreateOrderSerializer(serializers.Serializer):
+    project = serializers.UUIDField(required=False, allow_null=True)
     campaign = serializers.UUIDField(required=False, allow_null=True)
     ngo = serializers.UUIDField(required=False, allow_null=True)
     amount = serializers.CharField(required=True)
@@ -162,32 +168,38 @@ class MonetaryDonationCreateOrderSerializer(serializers.Serializer):
         return cleaned
 
     def validate(self, data):
+        project_id = data.get('project')
         campaign_id = data.get('campaign')
         ngo_id = data.get('ngo')
 
-        if campaign_id:
-            try:
-                campaign = Campaign.objects.select_related('ngo').get(pk=campaign_id)
-            except Campaign.DoesNotExist:
-                raise serializers.ValidationError({'campaign': _('The specified campaign does not exist.')})
+        target_id = project_id or campaign_id
 
-            if campaign.status != Campaign.Status.ACTIVE or not campaign.is_active:
-                raise serializers.ValidationError({
-                    'campaign': _('The specified campaign is not currently active for donations.')
-                })
+        if target_id:
+            project = Project.objects.select_related('organization').filter(pk=target_id).first()
+            if project:
+                if project.status not in [Project.Status.APPROVED, Project.Status.COMPLETED] or not project.is_active:
+                    raise serializers.ValidationError({
+                        'project': _('The specified project is not currently active for contributions.')
+                    })
+                if project.ngo.status != NGOProfile.Status.APPROVED or not project.ngo.is_active:
+                    raise serializers.ValidationError({
+                        'project': _('The organization running this project is not currently active or verified.')
+                    })
+                data['project_obj'] = project
+                data['ngo_obj'] = project.ngo
+                return data
 
-            if campaign.ngo.status != 'APPROVED' or not campaign.ngo.is_active:
-                raise serializers.ValidationError({
-                    'campaign': _('The organization running this campaign is not currently active or verified.')
-                })
+            ngo = NGOProfile.objects.filter(pk=target_id).first()
+            if ngo:
+                if ngo.status != NGOProfile.Status.APPROVED or not ngo.is_active:
+                    raise serializers.ValidationError({
+                        'ngo': _('The specified NGO is not currently active or verified.')
+                    })
+                data['ngo_obj'] = ngo
+                data['project_obj'] = None
+                return data
 
-            if campaign.campaign_type not in [Campaign.CampaignType.MONETARY, Campaign.CampaignType.HYBRID]:
-                raise serializers.ValidationError({
-                    'campaign': _('Monetary contributions are not available for material-only campaigns.')
-                })
-
-            data['campaign_obj'] = campaign
-            data['ngo_obj'] = campaign.ngo
+            raise serializers.ValidationError({'project': _('The specified project or organization does not exist.')})
 
         elif ngo_id:
             try:
@@ -195,42 +207,35 @@ class MonetaryDonationCreateOrderSerializer(serializers.Serializer):
             except NGOProfile.DoesNotExist:
                 raise serializers.ValidationError({'ngo': _('The specified NGO does not exist.')})
 
-            if ngo.status != 'APPROVED' or not ngo.is_active:
+            if ngo.status != NGOProfile.Status.APPROVED or not ngo.is_active:
                 raise serializers.ValidationError({
                     'ngo': _('The specified NGO is not currently active or verified.')
                 })
 
-            campaign = Campaign.objects.filter(
-                ngo=ngo,
-                status=Campaign.Status.ACTIVE,
-                is_active=True,
-                campaign_type__in=[Campaign.CampaignType.MONETARY, Campaign.CampaignType.HYBRID]
-            ).order_by('-created_at').first()
-
-            if not campaign:
-                raise serializers.ValidationError({
-                    'ngo': _('The selected NGO does not currently have an active monetary campaign.')
-                })
-
-            data['campaign_obj'] = campaign
             data['ngo_obj'] = ngo
+            data['project_obj'] = Project.objects.filter(
+                organization=ngo,
+                status=Project.Status.VERIFIED
+            ).order_by('-created_at').first()
 
         else:
-            campaign = Campaign.objects.filter(
-                status=Campaign.Status.ACTIVE,
-                is_active=True,
-                ngo__status='APPROVED',
-                ngo__is_active=True,
-                campaign_type__in=[Campaign.CampaignType.MONETARY, Campaign.CampaignType.HYBRID]
+            project = Project.objects.filter(
+                status=Project.Status.VERIFIED,
+                organization__status=NGOProfile.Status.APPROVED,
+                organization__is_active=True
             ).order_by('-created_at').first()
 
-            if not campaign:
-                raise serializers.ValidationError({
-                    'campaign': _('A valid campaign or verified NGO must be specified for monetary contributions.')
-                })
-
-            data['campaign_obj'] = campaign
-            data['ngo_obj'] = campaign.ngo
+            if project:
+                data['project_obj'] = project
+                data['ngo_obj'] = project.organization
+            else:
+                ngo = NGOProfile.objects.filter(status=NGOProfile.Status.APPROVED, is_active=True).first()
+                if not ngo:
+                    raise serializers.ValidationError({
+                        'ngo': _('A valid project or verified NGO must be specified for contributions.')
+                    })
+                data['ngo_obj'] = ngo
+                data['project_obj'] = None
 
         return data
 
@@ -243,8 +248,9 @@ class MonetaryDonationVerifyPaymentSerializer(serializers.Serializer):
 
 
 class MonetaryDonationReadSerializer(serializers.ModelSerializer):
-    campaign_title = serializers.CharField(source='campaign.title', read_only=True)
-    campaign_slug = serializers.CharField(source='campaign.slug', read_only=True)
+    project_title = serializers.SerializerMethodField()
+    campaign_title = serializers.SerializerMethodField()
+    campaign_slug = serializers.SerializerMethodField()
     ngo_name = serializers.SerializerMethodField()
     pan_masked = serializers.SerializerMethodField()
     has_form_10be = serializers.SerializerMethodField()
@@ -267,7 +273,9 @@ class MonetaryDonationReadSerializer(serializers.ModelSerializer):
             'currency',
             'status',
             'paid_at',
-            'campaign',
+            'ngo',
+            'project',
+            'project_title',
             'campaign_title',
             'campaign_slug',
             'ngo_name',
@@ -287,9 +295,26 @@ class MonetaryDonationReadSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def get_project_title(self, obj):
+        if obj.project:
+            return obj.project.title
+        if obj.ngo:
+            return getattr(obj.ngo, 'display_name', getattr(obj.ngo, 'legal_name', 'General Social Impact'))
+        return 'General Social Impact'
+
+    def get_campaign_title(self, obj):
+        return self.get_project_title(obj)
+
+    def get_campaign_slug(self, obj):
+        if obj.project:
+            return str(obj.project.id)
+        return ''
+
     def get_ngo_name(self, obj):
-        ngo = obj.campaign.ngo
-        return getattr(ngo, 'display_name', getattr(ngo, 'legal_name', ''))
+        ngo = obj.ngo or (obj.project.ngo if obj.project else None)
+        if ngo:
+            return getattr(ngo, 'display_name', getattr(ngo, 'legal_name', ''))
+        return ''
 
     def get_pan_masked(self, obj):
         if obj.pan_number and len(obj.pan_number) == 10:
@@ -334,7 +359,7 @@ class MonetaryDonationReadSerializer(serializers.ModelSerializer):
         return 'Settlement information not available / pending verification with payment gateway and NGO bank account'
 
     def get_fund_utilization_notice(self, obj):
-        return 'Payment verified via payment gateway. NGO fund disbursement is tracked via campaign milestones; gateway success does not constitute immediate ground expenditure.'
+        return 'Payment verified via payment gateway. NGO fund disbursement is tracked via verified project milestones.'
 
 
 class Form10BEUploadSerializer(serializers.Serializer):
@@ -385,8 +410,9 @@ class Form10BECertificateReadSerializer(serializers.ModelSerializer):
 
 
 class NGOMonetaryDonationReadSerializer(serializers.ModelSerializer):
-    campaign_title = serializers.CharField(source='campaign.title', read_only=True)
-    campaign_slug = serializers.CharField(source='campaign.slug', read_only=True)
+    project_title = serializers.SerializerMethodField()
+    campaign_title = serializers.SerializerMethodField()
+    campaign_slug = serializers.SerializerMethodField()
     donor_name = serializers.SerializerMethodField()
 
     class Meta:
@@ -398,7 +424,9 @@ class NGOMonetaryDonationReadSerializer(serializers.ModelSerializer):
             'currency',
             'status',
             'paid_at',
-            'campaign',
+            'ngo',
+            'project',
+            'project_title',
             'campaign_title',
             'campaign_slug',
             'donor_name',
@@ -407,6 +435,21 @@ class NGOMonetaryDonationReadSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def get_project_title(self, obj):
+        if obj.project:
+            return obj.project.title
+        if obj.ngo:
+            return getattr(obj.ngo, 'display_name', getattr(obj.ngo, 'legal_name', 'General Social Impact'))
+        return 'General Social Impact'
+
+    def get_campaign_title(self, obj):
+        return self.get_project_title(obj)
+
+    def get_campaign_slug(self, obj):
+        if obj.project:
+            return str(obj.project.id)
+        return ''
+
     def get_donor_name(self, obj):
         if obj.is_anonymous:
             return 'Anonymous Donor'
@@ -414,8 +457,9 @@ class NGOMonetaryDonationReadSerializer(serializers.ModelSerializer):
 
 
 class AdminMonetaryDonationReadSerializer(serializers.ModelSerializer):
-    campaign_title = serializers.CharField(source='campaign.title', read_only=True)
-    campaign_slug = serializers.CharField(source='campaign.slug', read_only=True)
+    project_title = serializers.SerializerMethodField()
+    campaign_title = serializers.SerializerMethodField()
+    campaign_slug = serializers.SerializerMethodField()
     ngo_name = serializers.SerializerMethodField()
     donor_name = serializers.SerializerMethodField()
     donor_email = serializers.SerializerMethodField()
@@ -439,7 +483,9 @@ class AdminMonetaryDonationReadSerializer(serializers.ModelSerializer):
             'currency',
             'status',
             'paid_at',
-            'campaign',
+            'ngo',
+            'project',
+            'project_title',
             'campaign_title',
             'campaign_slug',
             'ngo_name',
@@ -460,9 +506,26 @@ class AdminMonetaryDonationReadSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def get_project_title(self, obj):
+        if obj.project:
+            return obj.project.title
+        if obj.ngo:
+            return getattr(obj.ngo, 'display_name', getattr(obj.ngo, 'legal_name', 'General Social Impact'))
+        return 'General Social Impact'
+
+    def get_campaign_title(self, obj):
+        return self.get_project_title(obj)
+
+    def get_campaign_slug(self, obj):
+        if obj.project:
+            return str(obj.project.id)
+        return ''
+
     def get_ngo_name(self, obj):
-        ngo = obj.campaign.ngo
-        return getattr(ngo, 'display_name', getattr(ngo, 'legal_name', ''))
+        ngo = obj.ngo or (obj.project.ngo if obj.project else None)
+        if ngo:
+            return getattr(ngo, 'display_name', getattr(ngo, 'legal_name', ''))
+        return ''
 
     def get_donor_name(self, obj):
         if obj.is_anonymous:
@@ -512,5 +575,3 @@ class AdminMonetaryDonationReadSerializer(serializers.ModelSerializer):
         if hasattr(obj, 'form_10be') and getattr(obj.form_10be, 'is_active', False):
             return obj.form_10be.certificate_number
         return None
-
-

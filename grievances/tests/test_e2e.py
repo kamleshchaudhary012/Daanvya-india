@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 from django.db.models import ProtectedError
 import datetime
+from decimal import Decimal
 
 from grievances.models import (
     GrievanceTicket,
@@ -11,7 +12,8 @@ from grievances.models import (
     GrievancePriority,
     GrievanceStatus,
 )
-from campaigns.models import Campaign, MonetaryDonation
+from campaigns.models import MonetaryDonation
+from projects.models import Project
 from ngo.models import NGOProfile
 from csr.models import CompanyProfile, CSRRequirement, CSRPartnership, CSRSupportRequest
 
@@ -39,21 +41,24 @@ class GrievanceE2ETests(APITestCase):
             year_established=2020
         )
         
-        self.campaign = Campaign.objects.create(
-            ngo=self.ngo_profile,
-            created_by=self.ngo_user,
-            title='Save the Trees',
-            short_description='Save the Trees',
-            description='This is a detailed description of the campaign which is at least 30 chars.',
-            target_amount=100000,
-            status='ACTIVE',
-            start_date=datetime.date(2026, 1, 1),
-            end_date=datetime.date(2026, 12, 31)
+        self.project = Project.objects.create(
+            organization=self.ngo_profile,
+            posted_by=self.ngo_user,
+            title='Save the Trees Project',
+            short_summary='Environmental conservation and tree planting',
+            description='A project aimed at planting trees and preserving local forests across Pune.',
+            category='ENVIRONMENT',
+            subcategory='AFFORESTATION',
+            location_state='Maharashtra',
+            location_district='Pune',
+            estimated_cost=Decimal('100000.00'),
+            status='VERIFIED',
         )
         
         self.donation = MonetaryDonation.objects.create(
             donor=self.donor_a,
-            campaign=self.campaign,
+            ngo=self.ngo_profile,
+            project=self.project,
             amount=500,
             status='SUCCESS',
             receipt_number='REC-123'
@@ -304,7 +309,7 @@ class GrievanceE2ETests(APITestCase):
             'description': 'Complex linkages',
             'category': GrievanceCategory.OTHER,
             'donation': str(self.donation.id),
-            'campaign': str(self.campaign.id),
+            'project': str(self.project.id),
             'partnership': str(self.partnership.id),
             'target_ngo': str(self.ngo_profile.id),
         }
@@ -313,7 +318,7 @@ class GrievanceE2ETests(APITestCase):
         
         ticket = GrievanceTicket.objects.get(id=resp.data['id'])
         self.assertEqual(ticket.donation, self.donation)
-        self.assertEqual(ticket.campaign, self.campaign)
+        self.assertEqual(ticket.project, self.project)
         self.assertEqual(ticket.partnership, self.partnership)
         self.assertEqual(ticket.target_ngo, self.ngo_profile)
         

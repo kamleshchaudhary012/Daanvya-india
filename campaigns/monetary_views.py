@@ -16,8 +16,8 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from users.models import DonorProfile
+from projects.models import Project
 from campaigns.models import (
-    Campaign,
     MonetaryDonation,
     PaymentTransaction,
     GatewayWebhookEvent,
@@ -65,21 +65,24 @@ class DonorMonetaryContributionValidateView(APIView):
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         validated = serializer.validated_data
-        campaign = validated.get('campaign_obj')
+        project = validated.get('project_obj')
         ngo = validated.get('ngo_obj')
         amount = validated['amount']
         pan = validated.get('pan_number', '')
 
         masked_pan = f'******{pan[-4:]}' if pan else None
+        purpose_title = project.title if project else (getattr(ngo, 'display_name', None) or getattr(ngo, 'legal_name', 'General Social Impact'))
 
         return Response({
             'is_valid': True,
             'amount': str(amount),
             'formatted_amount': f'₹{amount:,.2f}',
             'currency': 'INR',
-            'campaign_id': str(campaign.id) if campaign else None,
-            'campaign_title': campaign.title if campaign else None,
-            'campaign_type': campaign.campaign_type if campaign else None,
+            'project_id': str(project.id) if project else None,
+            'project_title': purpose_title,
+            'campaign_id': str(project.id) if project else (str(ngo.id) if ngo else None),
+            'campaign_title': purpose_title,
+            'campaign_type': 'MONETARY',
             'ngo_id': str(ngo.id) if ngo else None,
             'ngo_name': getattr(ngo, 'display_name', getattr(ngo, 'legal_name', None)) if ngo else None,
             'has_80g': getattr(ngo, 'has_80g', False) if ngo else False,
@@ -104,12 +107,13 @@ class DonorMonetaryContributionIntentView(APIView):
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         validated = serializer.validated_data
-        campaign = validated.get('campaign_obj')
+        project = validated.get('project_obj')
         ngo = validated.get('ngo_obj')
         amount = validated['amount']
         pan = validated.get('pan_number', '')
 
         masked_pan = f'******{pan[-4:]}' if pan else None
+        purpose_title = project.title if project else (getattr(ngo, 'display_name', None) or getattr(ngo, 'legal_name', 'General Social Impact'))
 
         return Response({
             'is_valid': True,
@@ -117,8 +121,10 @@ class DonorMonetaryContributionIntentView(APIView):
             'amount': str(amount),
             'formatted_amount': f'₹{amount:,.2f}',
             'currency': 'INR',
-            'campaign_id': str(campaign.id) if campaign else None,
-            'campaign_title': campaign.title if campaign else None,
+            'project_id': str(project.id) if project else None,
+            'project_title': purpose_title,
+            'campaign_id': str(project.id) if project else (str(ngo.id) if ngo else None),
+            'campaign_title': purpose_title,
             'ngo_name': getattr(ngo, 'display_name', getattr(ngo, 'legal_name', None)) if ngo else None,
             'pan_masked': masked_pan,
             'message': 'Monetary contribution intent registered for preview.',
@@ -140,7 +146,8 @@ class DonorMonetaryDonationCreateOrderView(APIView):
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         validated = serializer.validated_data
-        campaign = validated['campaign_obj']
+        project = validated.get('project_obj')
+        ngo = validated.get('ngo_obj')
         amount = validated['amount']
         pan_number = validated.get('pan_number', '')
         is_anonymous = validated.get('is_anonymous', False)
@@ -167,7 +174,8 @@ class DonorMonetaryDonationCreateOrderView(APIView):
 
             donation = MonetaryDonation.objects.create(
                 donor=request.user,
-                campaign=campaign,
+                ngo=ngo,
+                project=project,
                 amount=amount,
                 currency='INR',
                 receipt_number=receipt,
@@ -176,12 +184,15 @@ class DonorMonetaryDonationCreateOrderView(APIView):
                 is_anonymous=is_anonymous,
             )
 
+            purpose_title = project.title if project else (getattr(ngo, 'display_name', None) or getattr(ngo, 'legal_name', 'General Social Impact'))
+
             # Create Razorpay Order
             notes = {
                 'donation_id': str(donation.id),
                 'receipt_number': receipt,
-                'campaign_id': str(campaign.id),
-                'campaign_title': campaign.title[:40],
+                'ngo_id': str(ngo.id) if ngo else '',
+                'project_id': str(project.id) if project else '',
+                'title': purpose_title[:40],
                 'donor_email': request.user.email,
             }
             rzp_order = RazorpayService.create_order(
@@ -203,8 +214,7 @@ class DonorMonetaryDonationCreateOrderView(APIView):
             )
 
         key_id = getattr(settings, 'RAZORPAY_KEY_ID', 'rzp_test_placeholder_key_id')
-        ngo = campaign.ngo
-        ngo_name = getattr(ngo, 'display_name', getattr(ngo, 'legal_name', ''))
+        ngo_name = getattr(ngo, 'display_name', getattr(ngo, 'legal_name', '')) if ngo else ''
 
         return Response({
             'donation_id': str(donation.id),
@@ -215,8 +225,10 @@ class DonorMonetaryDonationCreateOrderView(APIView):
             'amount': str(amount),
             'amount_paise': int(amount * 100),
             'currency': 'INR',
-            'campaign_id': str(campaign.id),
-            'campaign_title': campaign.title,
+            'project_id': str(project.id) if project else None,
+            'project_title': purpose_title,
+            'campaign_id': str(project.id) if project else (str(ngo.id) if ngo else None),
+            'campaign_title': purpose_title,
             'ngo_name': ngo_name,
             'donor_name': request.user.full_name or request.user.email,
             'donor_email': request.user.email,
@@ -277,8 +289,9 @@ class DonorMonetaryDonationVerifyPaymentView(APIView):
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             # Idempotency Check: if already successful, return success without double-increment
+            ngo = donation.ngo or (donation.project.ngo if donation.project else None)
+            purpose_title = donation.project.title if donation.project else (getattr(ngo, 'display_name', None) or getattr(ngo, 'legal_name', 'General Social Impact'))
             if donation.status == MonetaryDonation.Status.SUCCESS:
-                ngo = donation.campaign.ngo
                 return Response({
                     'status': 'SUCCESS',
                     'message': 'Payment has already been successfully verified.',
@@ -287,19 +300,21 @@ class DonorMonetaryDonationVerifyPaymentView(APIView):
                     'amount': str(donation.amount),
                     'currency': donation.currency,
                     'paid_at': donation.paid_at.isoformat() if donation.paid_at else None,
-                    'campaign_title': donation.campaign.title,
+                    'project_title': purpose_title,
+                    'campaign_title': purpose_title,
                     'ngo_name': getattr(ngo, 'display_name', getattr(ngo, 'legal_name', '')),
                 }, status=status.HTTP_200_OK)
 
-            # Verify Campaign status
-            campaign = Campaign.objects.select_for_update().get(id=donation.campaign_id)
-            if campaign.status != Campaign.Status.ACTIVE or not campaign.is_active:
-                payment_tx.status = PaymentTransaction.Status.FAILED
-                payment_tx.error_description = 'Campaign is no longer active.'
-                payment_tx.save()
-                return Response({
-                    'detail': 'Campaign is no longer active for monetary contributions.'
-                }, status=status.HTTP_400_BAD_REQUEST)
+            # Verify Project status if attached
+            if donation.project:
+                project = donation.project
+                if project.status not in [Project.Status.APPROVED, Project.Status.COMPLETED] or not project.is_active:
+                    payment_tx.status = PaymentTransaction.Status.FAILED
+                    payment_tx.error_description = 'Project is no longer active.'
+                    payment_tx.save()
+                    return Response({
+                        'detail': 'Project is no longer active for monetary contributions.'
+                    }, status=status.HTTP_400_BAD_REQUEST)
 
             # Update PaymentTransaction
             payment_tx.gateway_payment_id = razorpay_payment_id
@@ -312,10 +327,11 @@ class DonorMonetaryDonationVerifyPaymentView(APIView):
             donation.paid_at = timezone.now()
             donation.save()
 
-            # Update Campaign raised_amount atomically
-            Campaign.objects.filter(id=campaign.id).update(
-                raised_amount=F('raised_amount') + donation.amount
-            )
+            # Update Project collected_amount atomically if field exists
+            if donation.project_id and hasattr(Project, 'collected_amount'):
+                Project.objects.filter(id=donation.project_id).update(
+                    collected_amount=F('collected_amount') + donation.amount
+                )
 
             # Post-Commit Automatic Receipt Email Hook via Celery Background Task (Phase 10)
             donation_id_str = str(donation.id)
@@ -323,8 +339,7 @@ class DonorMonetaryDonationVerifyPaymentView(APIView):
                 lambda: send_receipt_email_task.delay(donation_id_str, is_manual=False)
             )
 
-        ngo = campaign.ngo
-        ngo_name = getattr(ngo, 'display_name', getattr(ngo, 'legal_name', ''))
+        ngo_name = getattr(ngo, 'display_name', getattr(ngo, 'legal_name', '')) if ngo else ''
 
         return Response({
             'status': 'SUCCESS',
@@ -334,7 +349,8 @@ class DonorMonetaryDonationVerifyPaymentView(APIView):
             'amount': str(donation.amount),
             'currency': donation.currency,
             'paid_at': donation.paid_at.isoformat() if donation.paid_at else None,
-            'campaign_title': campaign.title,
+            'project_title': purpose_title,
+            'campaign_title': purpose_title,
             'ngo_name': ngo_name,
         }, status=status.HTTP_200_OK)
 
@@ -349,7 +365,7 @@ class DonorMonetaryDonationListView(generics.ListAPIView):
     def get_queryset(self):
         if self.request.user.role != 'DONOR':
             raise PermissionDenied('Only donors can access personal donation records.')
-        return MonetaryDonation.objects.filter(donor=self.request.user).select_related('campaign', 'campaign__ngo')
+        return MonetaryDonation.objects.filter(donor=self.request.user).select_related('ngo', 'project')
 
 
 class DonorMonetaryDonationDetailView(generics.RetrieveAPIView):
@@ -362,7 +378,7 @@ class DonorMonetaryDonationDetailView(generics.RetrieveAPIView):
     def get_queryset(self):
         if self.request.user.role != 'DONOR':
             raise PermissionDenied('Only donors can access personal donation records.')
-        return MonetaryDonation.objects.filter(donor=self.request.user).select_related('campaign', 'campaign__ngo')
+        return MonetaryDonation.objects.filter(donor=self.request.user).select_related('ngo', 'project')
 
 
 def _serve_receipt_pdf_response(donation: MonetaryDonation):
@@ -414,7 +430,7 @@ class DonorMonetaryDonationReceiptPdfView(APIView):
 
         try:
             donation = MonetaryDonation.objects.select_related(
-                'campaign', 'campaign__ngo', 'campaign__ngo__legal_info', 'campaign__ngo__address'
+                'ngo', 'ngo__legal_info', 'ngo__address', 'project'
             ).get(id=donation_id, donor=request.user, status=MonetaryDonation.Status.SUCCESS)
         except (MonetaryDonation.DoesNotExist, ValidationError):
             return Response({'detail': 'Verified monetary donation receipt not found.'}, status=status.HTTP_404_NOT_FOUND)
@@ -435,7 +451,7 @@ class DonorMonetaryDonationReceiptEmailView(APIView):
 
         try:
             donation = MonetaryDonation.objects.select_related(
-                'campaign', 'campaign__ngo', 'donor'
+                'ngo', 'project', 'donor'
             ).get(id=donation_id, donor=request.user, status=MonetaryDonation.Status.SUCCESS)
         except (MonetaryDonation.DoesNotExist, ValidationError):
             return Response(
@@ -533,7 +549,7 @@ class DonorForm10BENotifyView(APIView):
             raise PermissionDenied('Only registered donors can request Form 10BE notification emails.')
 
         try:
-            donation = MonetaryDonation.objects.select_related('form_10be', 'donor', 'campaign', 'campaign__ngo', 'tax_receipt').get(
+            donation = MonetaryDonation.objects.select_related('form_10be', 'donor', 'ngo', 'project', 'tax_receipt').get(
                 id=donation_id,
                 donor=request.user,
                 status=MonetaryDonation.Status.SUCCESS,
@@ -566,21 +582,21 @@ class DonorForm10BENotifyView(APIView):
 
 class NGOMonetaryDonationReceiptPdfView(APIView):
     """
-    Downloads verified receipt PDF for a donation to campaigns belonging to the authenticated NGO.
+    Downloads verified receipt PDF for a donation belonging to the authenticated NGO.
     """
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk=None, id=None):
         donation_id = pk or id
         if request.user.role != 'NGO':
-            raise PermissionDenied('Only verified NGOs can download campaign donation receipts.')
+            raise PermissionDenied('Only verified NGOs can download donation receipts.')
 
         try:
             donation = MonetaryDonation.objects.select_related(
-                'campaign', 'campaign__ngo', 'campaign__ngo__legal_info', 'campaign__ngo__address'
-            ).get(id=donation_id, campaign__ngo__user=request.user, status=MonetaryDonation.Status.SUCCESS)
+                'ngo', 'ngo__legal_info', 'ngo__address', 'project'
+            ).get(id=donation_id, ngo__user=request.user, status=MonetaryDonation.Status.SUCCESS)
         except (MonetaryDonation.DoesNotExist, ValidationError):
-            return Response({'detail': 'Verified campaign monetary donation receipt not found.'}, status=status.HTTP_404_NOT_FOUND)
+            return Response({'detail': 'Verified monetary donation receipt not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         return _serve_receipt_pdf_response(donation)
 
@@ -603,10 +619,10 @@ class NGOForm10BEUploadView(APIView):
 
         try:
             donation = MonetaryDonation.objects.select_related(
-                'campaign', 'campaign__ngo', 'campaign__ngo__legal_info', 'donor', 'tax_receipt', 'form_10be'
+                'ngo', 'ngo__legal_info', 'project', 'donor', 'tax_receipt', 'form_10be'
             ).get(
                 id=target_donation_id,
-                campaign__ngo=ngo_profile,
+                ngo=ngo_profile,
             )
         except (MonetaryDonation.DoesNotExist, ValidationError):
             return Response({'detail': 'Donation matching this reference was not found under your organization.'}, status=status.HTTP_404_NOT_FOUND)
@@ -725,7 +741,7 @@ class NGOForm10BEDownloadView(APIView):
         try:
             donation = MonetaryDonation.objects.select_related('form_10be').get(
                 id=target_donation_id,
-                campaign__ngo=ngo_profile,
+                ngo=ngo_profile,
                 status=MonetaryDonation.Status.SUCCESS,
             )
         except (MonetaryDonation.DoesNotExist, ValidationError):
@@ -751,7 +767,7 @@ class AdminMonetaryDonationReceiptPdfView(APIView):
 
         try:
             donation = MonetaryDonation.objects.select_related(
-                'campaign', 'campaign__ngo', 'campaign__ngo__legal_info', 'campaign__ngo__address'
+                'ngo', 'ngo__legal_info', 'ngo__address', 'project'
             ).get(id=donation_id, status=MonetaryDonation.Status.SUCCESS)
         except (MonetaryDonation.DoesNotExist, ValidationError):
             return Response({'detail': 'Verified platform monetary donation receipt not found.'}, status=status.HTTP_404_NOT_FOUND)
@@ -787,7 +803,7 @@ class AdminForm10BEDownloadView(APIView):
 
 class NGOMonetaryDonationListView(generics.ListAPIView):
     """
-    Lists monetary donations received for campaigns belonging to the authenticated NGO.
+    Lists monetary donations received for projects/causes belonging to the authenticated NGO.
     """
     serializer_class = NGOMonetaryDonationReadSerializer
     permission_classes = [IsAuthenticated]
@@ -797,12 +813,12 @@ class NGOMonetaryDonationListView(generics.ListAPIView):
             raise PermissionDenied('Only authenticated non-profit organisations can access this endpoint.')
 
         qs = MonetaryDonation.objects.filter(
-            campaign__ngo__user=self.request.user
-        ).select_related('campaign', 'campaign__ngo', 'donor').order_by('-created_at')
+            ngo__user=self.request.user
+        ).select_related('ngo', 'project', 'donor').order_by('-created_at')
 
-        campaign_id = self.request.query_params.get('campaign_id')
-        if campaign_id:
-            qs = qs.filter(campaign_id=campaign_id)
+        target_id = self.request.query_params.get('project_id') or self.request.query_params.get('campaign_id')
+        if target_id:
+            qs = qs.filter(models.Q(project_id=target_id) | models.Q(ngo_id=target_id))
 
         status_param = self.request.query_params.get('status')
         if status_param:
@@ -823,7 +839,7 @@ class AdminMonetaryDonationListView(generics.ListAPIView):
             raise PermissionDenied('Administrative privileges required to access platform donations.')
 
         qs = MonetaryDonation.objects.all().select_related(
-            'campaign', 'campaign__ngo', 'donor'
+            'ngo', 'project', 'donor'
         ).prefetch_related('transactions').order_by('-created_at')
 
         status_param = self.request.query_params.get('status')
@@ -835,9 +851,9 @@ class AdminMonetaryDonationListView(generics.ListAPIView):
             search_param = search_param.strip()
             qs = qs.filter(
                 models.Q(receipt_number__icontains=search_param) |
-                models.Q(campaign__title__icontains=search_param) |
-                models.Q(campaign__ngo__legal_name__icontains=search_param) |
-                models.Q(campaign__ngo__display_name__icontains=search_param) |
+                models.Q(project__title__icontains=search_param) |
+                models.Q(ngo__legal_name__icontains=search_param) |
+                models.Q(ngo__display_name__icontains=search_param) |
                 models.Q(transactions__gateway_payment_id__icontains=search_param) |
                 models.Q(transactions__gateway_order_id__icontains=search_param)
             ).distinct()
@@ -915,10 +931,11 @@ class RazorpayWebhookView(APIView):
                             donation.paid_at = timezone.now()
                             donation.save()
 
-                            # Update Campaign raised_amount atomically
-                            Campaign.objects.filter(id=donation.campaign_id).update(
-                                raised_amount=F('raised_amount') + donation.amount
-                            )
+                            # Update Project collected_amount atomically if field exists
+                            if donation.project_id and hasattr(Project, 'collected_amount'):
+                                Project.objects.filter(id=donation.project_id).update(
+                                    collected_amount=F('collected_amount') + donation.amount
+                                )
 
                             # Post-Commit Automatic Receipt Email Hook via Celery Background Task (Phase 10)
                             donation_id_str = str(donation.id)

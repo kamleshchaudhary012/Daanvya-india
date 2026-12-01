@@ -549,3 +549,21 @@ class AdminProjectVerifyView(APIView):
             return Response({"detail": str(e.message if hasattr(e, 'message') else e)}, status=status.HTTP_400_BAD_REQUEST)
         except PermissionDenied as e:
             return Response({"detail": str(e)}, status=status.HTTP_403_FORBIDDEN)
+
+
+# Re-export distribution proof views
+from .proof_views import (
+    NGODistributionProofListView,
+    NGODistributionProofDetailView,
+    NGODistributionProofCreateView,
+    NGODistributionProofResubmitView,
+    AdminDistributionProofListView,
+    AdminDistributionProofDetailView,
+    AdminDistributionProofStartReviewView,
+    AdminDistributionProofVerifyView,
+    AdminDistributionProofRequestChangesView,
+    AdminDistributionProofRejectView,
+    PublicDistributionProofListView,
+    PublicDistributionProofDetailView,
+)
+

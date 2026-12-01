@@ -16,7 +16,7 @@ class AdminAnalyticsService:
     def get_overview():
         MonetaryDonation = get_model('campaigns', 'MonetaryDonation')
         NGOProfile = get_model('ngo', 'NGOProfile')
-        Campaign = get_model('campaigns', 'Campaign')
+        Project = get_model('projects', 'Project')
         CompanyProfile = get_model('csr', 'CompanyProfile')
         CSRPartnership = get_model('csr', 'CSRPartnership')
         GrievanceTicket = get_model('grievances', 'GrievanceTicket')
@@ -38,12 +38,12 @@ class AdminAnalyticsService:
             rejected=Count('id', filter=Q(status=NGOProfile.Status.REJECTED))
         )
 
-        # Campaigns
-        campaign_stats = Campaign.objects.aggregate(
+        # Projects
+        project_stats = Project.objects.aggregate(
             total=Count('id'),
-            active=Count('id', filter=Q(status=Campaign.Status.ACTIVE)),
-            completed=Count('id', filter=Q(status=Campaign.Status.COMPLETED)),
-            draft=Count('id', filter=Q(status=Campaign.Status.DRAFT))
+            active=Count('id', filter=Q(status__in=['VERIFIED', 'FUNDED', 'IN_PROGRESS', 'APPROVED', 'ACTIVE'])),
+            completed=Count('id', filter=Q(status='COMPLETED')),
+            draft=Count('id', filter=Q(status='DRAFT'))
         )
 
         # CSR
@@ -69,7 +69,8 @@ class AdminAnalyticsService:
                 "top_campaigns": []
             },
             "ngos": ngo_stats,
-            "campaigns": campaign_stats,
+            "projects": project_stats,
+            "campaigns": project_stats,
             "csr": {
                 "companies": CompanyProfile.objects.count(),
                 "active_partnerships": CSRPartnership.objects.filter(status='ACTIVE').count(),
@@ -117,7 +118,8 @@ class DonorAnalyticsService:
             "total_donated": total['amount'] or 0.00,
             "donation_count": total['count'],
             "tax_savings_estimate": float(total['amount'] or 0.00) * 0.5, # Dummy estimate
-            "campaigns_supported": qs.values('campaign').distinct().count(),
+            "projects_supported": qs.values('project').distinct().count(),
+            "campaigns_supported": qs.values('project').distinct().count(),
             "by_month": list(qs.annotate(month=TruncMonth('created_at')).values('month').annotate(amount=Sum('amount')).order_by('month')),
             "recent_donations": list(qs.order_by('-created_at').values('id', 'amount', 'created_at')[:5])
         }
@@ -126,17 +128,19 @@ class NgoAnalyticsService:
     @staticmethod
     def get_dashboard(user):
         MonetaryDonation = get_model('campaigns', 'MonetaryDonation')
-        Campaign = get_model('campaigns', 'Campaign')
-        
-        campaigns = Campaign.objects.filter(ngo__user=user)
-        donations = MonetaryDonation.objects.filter(campaign__in=campaigns, status='SUCCESS')
-        
+        Project = get_model('projects', 'Project')
+
+        projects = Project.objects.filter(organization__user=user)
+        donations = MonetaryDonation.objects.filter(ngo__user=user, status='SUCCESS')
+
         total = donations.aggregate(amount=Sum('amount'), count=Count('id'))
-        
+
         return {
             "total_received": total['amount'] or 0.00,
             "donor_count": donations.values('donor').distinct().count(),
-            "campaigns_count": campaigns.count(),
+            "projects_count": projects.count(),
+            "campaigns_count": projects.count(),
+            "project_performance": [],
             "campaign_performance": [],
             "by_month": list(donations.annotate(month=TruncMonth('created_at')).values('month').annotate(amount=Sum('amount')).order_by('month'))
         }

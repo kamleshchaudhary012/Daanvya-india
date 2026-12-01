@@ -64,7 +64,7 @@ class AdminAnalyticsTests(APITestCase):
         from datetime import timedelta
         from django.utils import timezone
         from ngo.models import NGOProfile, NGOVerification
-        from campaigns.models import Campaign
+        from projects.models import Project
         from grievances.models import GrievanceTicket, GrievanceStatus
 
         # 1. Create NGOs with distinct statuses
@@ -96,25 +96,32 @@ class AdminAnalyticsTests(APITestCase):
         )
         NGOVerification.objects.get_or_create(ngo=ngo4)
 
-        # 2. Create Campaigns with distinct statuses
+        # 2. Create Projects with distinct statuses
+        from decimal import Decimal
         today = timezone.now().date()
-        c_active = Campaign.objects.create(
-            ngo=ngo1, created_by=ngo_user1, title='Active Appeal', category='EDUCATION',
-            campaign_type='MONETARY', target_amount=5000, start_date=today,
-            end_date=today + timedelta(days=30), status=Campaign.Status.ACTIVE,
-            short_description='Short active desc', description='Long active description text that satisfies minimum length'
+        c_active = Project.objects.create(
+            organization=ngo1, posted_by=ngo_user1, title='Active Project', category='EDUCATION',
+            subcategory='PRIMARY_SECONDARY_EDUCATION',
+            estimated_cost=Decimal('5000.00'), timeline_months=6,
+            location_state='Maharashtra', location_district='Pune',
+            status=Project.Status.VERIFIED,
+            short_summary='Short active desc', description='Long active description text that satisfies minimum length'
         )
-        c_completed = Campaign.objects.create(
-            ngo=ngo1, created_by=ngo_user1, title='Completed Appeal', category='EDUCATION',
-            campaign_type='MONETARY', target_amount=10000, start_date=today - timedelta(days=60),
-            end_date=today - timedelta(days=10), status=Campaign.Status.COMPLETED,
-            short_description='Short completed desc', description='Long completed description text that satisfies minimum length'
+        c_completed = Project.objects.create(
+            organization=ngo1, posted_by=ngo_user1, title='Completed Project', category='EDUCATION',
+            subcategory='PRIMARY_SECONDARY_EDUCATION',
+            estimated_cost=Decimal('10000.00'), timeline_months=6,
+            location_state='Maharashtra', location_district='Pune',
+            status=Project.Status.COMPLETED,
+            short_summary='Short completed desc', description='Long completed description text that satisfies minimum length'
         )
-        c_draft = Campaign.objects.create(
-            ngo=ngo1, created_by=ngo_user1, title='Draft Appeal', category='EDUCATION',
-            campaign_type='MONETARY', target_amount=2000, start_date=today,
-            end_date=today + timedelta(days=15), status=Campaign.Status.DRAFT,
-            short_description='Short draft desc', description='Long draft description text that satisfies minimum length'
+        c_draft = Project.objects.create(
+            organization=ngo1, posted_by=ngo_user1, title='Draft Project', category='EDUCATION',
+            subcategory='PRIMARY_SECONDARY_EDUCATION',
+            estimated_cost=Decimal('2000.00'), timeline_months=6,
+            location_state='Maharashtra', location_district='Pune',
+            status=Project.Status.DRAFT,
+            short_summary='Short draft desc', description='Long draft description text that satisfies minimum length'
         )
 
         # 3. Create GrievanceTickets with distinct statuses

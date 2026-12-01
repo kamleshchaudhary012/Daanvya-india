@@ -5,7 +5,7 @@ from rest_framework.test import APIClient
 from rest_framework import status
 
 from users.models import DonorProfile
-from campaigns.models import Campaign, MonetaryDonation
+from campaigns.models import MonetaryDonation
 from ngo.models import NGOProfile
 
 User = get_user_model()
@@ -205,29 +205,9 @@ class DonorComplianceProfileTests(TestCase):
             status='APPROVED',
             is_active=True,
         )
-        import datetime
-        from django.utils import timezone
-        today = timezone.now().date()
-        future_date = today + datetime.timedelta(days=30)
-
-        campaign = Campaign.objects.create(
-            ngo=ngo,
-            created_by=self.ngo_user,
-            title='Education for Children',
-            short_description='Short summary for education',
-            description='Detailed description of education campaign for children in need.',
-            campaign_type=Campaign.CampaignType.MONETARY,
-            target_amount=Decimal('100000.00'),
-            raised_amount=Decimal('0.00'),
-            start_date=today,
-            end_date=future_date,
-            status=Campaign.Status.ACTIVE,
-            is_active=True,
-        )
-
         self.client.force_authenticate(user=self.donor1)
         payload = {
-            'campaign': str(campaign.id),
+            'ngo': str(ngo.id),
             'amount': '500.00',
         }
         response = self.client.post('/api/v1/donor/monetary-donations/create-order/', payload, format='json')

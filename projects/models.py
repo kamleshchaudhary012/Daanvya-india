@@ -1,9 +1,15 @@
+import os
 import uuid
 from decimal import Decimal
 from django.db import models
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+
+from users.image_validators import validate_image_file
+from csr.models import BeneficiaryDemographic
 
 
 class ProjectCategory(models.TextChoices):
@@ -281,6 +287,9 @@ class ProjectStatus(models.TextChoices):
     CLOSED = 'CLOSED', _('Closed')
 
 
+ProjectStatus.APPROVED = ProjectStatus.VERIFIED  # Backwards compatibility alias
+
+
 class ProjectDocumentType(models.TextChoices):
     PANCHAYAT_RESOLUTION = 'PANCHAYAT_RESOLUTION', _('Gram Panchayat Resolution / NOC')
     LAND_PERMISSION = 'LAND_PERMISSION', _('Land Availability / Permission Letter')
@@ -299,6 +308,7 @@ class MilestoneStatus(models.TextChoices):
 
 
 class Project(models.Model):
+    Status = ProjectStatus
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     title = models.CharField(max_length=200)
     short_summary = models.CharField(max_length=300)
@@ -394,6 +404,18 @@ class Project(models.Model):
 
     def __str__(self):
         return f"{self.title} ({self.status})"
+
+    @property
+    def ngo(self):
+        return self.organization
+
+    @ngo.setter
+    def ngo(self, value):
+        self.organization = value
+
+    @property
+    def is_active(self):
+        return self.status not in [ProjectStatus.REJECTED, ProjectStatus.CLOSED]
 
     @property
     def location_display(self):
@@ -573,3 +595,166 @@ class ProjectVerificationHistory(models.Model):
 
     def __str__(self):
         return f"{self.project.title}: {self.from_status} -> {self.to_status} ({self.action})"
+
+
+def distribution_proof_path(instance, filename):
+    ext = os.path.splitext(filename)[1].lower()
+    return f"distribution_proofs/{instance.id}/{uuid.uuid4().hex}{ext}"
+
+
+class DistributionProof(models.Model):
+    class Status(models.TextChoices):
+        SUBMITTED = 'SUBMITTED', _('Submitted for Review')
+        UNDER_REVIEW = 'UNDER_REVIEW', _('Under Review')
+        VERIFIED = 'VERIFIED', _('Verified')
+        REVISION_REQUESTED = 'REVISION_REQUESTED', _('Revision Requested')
+        REJECTED = 'REJECTED', _('Rejected')
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    milestone = models.ForeignKey(
+        ProjectMilestone,
+        on_delete=models.CASCADE,
+        related_name='proofs',
+        help_text=_('Project milestone for which this field proof was submitted.')
+    )
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name='distribution_proofs',
+        null=True,
+        blank=True,
+        help_text=_('Associated project for convenient querying.')
+    )
+    photo = models.ImageField(
+        upload_to=distribution_proof_path,
+        validators=[validate_image_file],
+        help_text=_('Field distribution photo evidence (max 5 MB, JPG/JPEG/PNG/WebP).')
+    )
+    caption = models.TextField(help_text=_('Detailed caption / narrative of distribution activity.'))
+    latitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        help_text=_('Field distribution GPS latitude (-90 to 90).')
+    )
+    longitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        help_text=_('Field distribution GPS longitude (-180 to 180).')
+    )
+    location_name = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text=_('Village, ward, district, or landmark name.')
+    )
+    beneficiary_count = models.PositiveIntegerField(
+        default=0,
+        validators=[MinValueValidator(0)],
+        help_text=_('Number of verified beneficiaries served in this activity.')
+    )
+    beneficiary_type = models.CharField(
+        max_length=50,
+        choices=BeneficiaryDemographic.choices,
+        blank=True,
+        default='',
+        help_text=_('Primary beneficiary demographic served.')
+    )
+    beneficiary_notes = models.TextField(
+        blank=True,
+        default='',
+        help_text=_('Qualitative feedback or demographic notes.')
+    )
+    spent_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text=_('Actual expenditure incurred in INR for this distribution activity.')
+    )
+    expense_breakdown = models.JSONField(
+        blank=True,
+        default=dict,
+        help_text=_('Structured itemized breakdown of expenses (items, quantities, unit costs).')
+    )
+    distribution_date = models.DateField(
+        help_text=_('Date when field distribution took place.')
+    )
+    status = models.CharField(
+        max_length=30,
+        choices=Status.choices,
+        default=Status.SUBMITTED,
+        db_index=True,
+        help_text=_('Administrative review status of this proof.')
+    )
+    submitted_at = models.DateTimeField(auto_now_add=True, help_text=_('Timestamp when proof was submitted.'))
+    reviewed_at = models.DateTimeField(null=True, blank=True, help_text=_('Timestamp when proof was reviewed.'))
+    admin_notes = models.TextField(blank=True, default='', help_text=_('Internal admin notes (never displayed to public/donor).'))
+    rejection_reason = models.TextField(blank=True, default='', help_text=_('Feedback returned to NGO if proof rejected or revision requested.'))
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='submitted_distribution_proofs',
+        help_text=_('User account that submitted this proof.')
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_distribution_proofs',
+        help_text=_('Platform administrator who reviewed this proof.')
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-submitted_at']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(latitude__isnull=True) | models.Q(latitude__gte=-90, latitude__lte=90),
+                name='check_proof_latitude_range'
+            ),
+            models.CheckConstraint(
+                condition=models.Q(longitude__isnull=True) | models.Q(longitude__gte=-180, longitude__lte=180),
+                name='check_proof_longitude_range'
+            ),
+            models.CheckConstraint(
+                condition=models.Q(spent_amount__gte=0),
+                name='check_proof_spent_amount_positive'
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self.project_id and self.milestone_id and hasattr(self.milestone, 'project_id'):
+            self.project_id = self.milestone.project_id
+        super().save(*args, **kwargs)
+
+    @property
+    def campaign_title(self):
+        if self.project:
+            return self.project.title
+        if self.milestone and hasattr(self.milestone, 'project'):
+            return self.milestone.project.title
+        return ''
+
+    @property
+    def project_title(self):
+        return self.campaign_title
+
+    @property
+    def milestone_title(self):
+        return self.milestone.title if self.milestone else ''
+
+    @property
+    def photo_url(self):
+        if self.photo and hasattr(self.photo, 'url'):
+            return self.photo.url
+        return ''
+
+    def __str__(self):
+        return f"Proof for {self.milestone_title} ({self.status})"
+

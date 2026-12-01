@@ -387,3 +387,12 @@ class ProjectVerificationSerializer(serializers.Serializer):
                 f"Action '{value}' is invalid. Allowed actions: {', '.join(allowed_actions)}"
             )
         return normalized
+
+
+# Re-export proof serializers
+from .proof_serializers import (
+    DistributionProofSerializer,
+    DistributionProofCreateSerializer,
+    AdminProofDecisionSerializer,
+)
+

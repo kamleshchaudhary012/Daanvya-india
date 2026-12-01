@@ -17,6 +17,7 @@ from locations.models import (
     PincodeMapping,
     LGDImportLog,
 )
+from locations.lgd_official import OfficialLGDImporter, has_official_sources
 from locations.seed_data import (
     STATES_DATA,
     DISTRICTS_DATA,
@@ -44,6 +45,17 @@ class Command(BaseCommand):
             '--dry-run',
             action='store_true',
             help='Validate source datasets without committing database changes',
+        )
+        parser.add_argument(
+            '--source',
+            choices=['auto', 'official', 'seed'],
+            default='auto',
+            help='auto: use official raw LGD CSVs when present in --dir, else bundled seed data',
+        )
+        parser.add_argument(
+            '--skip-villages',
+            action='store_true',
+            help='Skip the (large) village dataset when importing official LGD files',
         )
         parser.add_argument(
             '--export-samples',
@@ -75,6 +87,16 @@ class Command(BaseCommand):
             dataset_version="LGD 2026.11 / Department of Posts",
             status="IN_PROGRESS" if not dry_run else "DRY_RUN",
         )
+
+        source = options.get('source', 'auto')
+        if source == 'official' or (source == 'auto' and has_official_sources(dir_path)):
+            if not has_official_sources(dir_path):
+                self.stderr.write(self.style.ERROR(f"No official LGD raw files found in {dir_path}"))
+                import_log.status = 'FAILED'
+                import_log.save()
+                return
+            self._run_official(dir_path, dry_run, options.get('skip_villages', False), import_log)
+            return
 
         stats = {
             'states': {'created': 0, 'updated': 0, 'skipped': 0},
@@ -144,7 +166,72 @@ class Command(BaseCommand):
         self._print_report(import_log, stats)
 
     # --------------------------------------------------------------------------
-    # Import Handlers
+    # Official LGD raw-file import
+    # --------------------------------------------------------------------------
+
+    def _run_official(self, dir_path, dry_run, skip_villages, import_log):
+        importer = OfficialLGDImporter(dir_path, stdout=self.stdout, skip_villages=skip_villages)
+        try:
+            with transaction.atomic():
+                stats = importer.run()
+                if dry_run:
+                    transaction.set_rollback(True)
+        except Exception as e:  # noqa: BLE001
+            import_log.status = 'FAILED'
+            import_log.errors_count = 1
+            import_log.details = {'error': str(e)}
+            import_log.import_completed_at = timezone.now()
+            import_log.save()
+            raise
+
+        def total(level):
+            s = stats.get(level, {})
+            return s.get('created', 0) + s.get('updated', 0) + s.get('rekeyed', 0) + s.get('unchanged', 0)
+
+        skipped = sum(s.get('skipped', 0) for s in stats.values())
+        import_log.import_completed_at = timezone.now()
+        import_log.status = 'DRY_RUN' if dry_run else ('SUCCESS' if not importer.errors else 'PARTIAL')
+        import_log.dataset_version = 'LGD official raw export'
+        import_log.states_count = total('states')
+        import_log.districts_count = total('districts')
+        import_log.subdistricts_count = total('subdistricts')
+        import_log.blocks_count = total('blocks')
+        import_log.villages_count = total('villages')
+        import_log.ulbs_count = total('ulbs')
+        import_log.skipped_count = skipped
+        import_log.errors_count = len(importer.errors)
+        import_log.details = {
+            'mode': 'official',
+            'sources': importer.sources,
+            'breakdown': stats,
+            'warnings': importer.warnings,
+            'errors': importer.errors[:100],
+            'completed_at': import_log.import_completed_at.isoformat(),
+        }
+        import_log.save()
+
+        self.stdout.write(self.style.SUCCESS('=' * 110))
+        self.stdout.write(self.style.SUCCESS('OFFICIAL LGD IMPORT REPORT'))
+        self.stdout.write(self.style.SUCCESS('=' * 110))
+        hdr = f"{'Level':<16}{'Source file':<30}{'Rows':>8}{'Unique':>8}{'Created':>9}{'Updated':>9}{'Rekeyed':>9}{'Same':>8}{'Deact.':>8}{'Skipped':>9}"
+        self.stdout.write(hdr)
+        self.stdout.write('-' * 110)
+        for lvl, s in stats.items():
+            self.stdout.write(
+                f"{lvl:<16}{s.get('source_file', '')[:29]:<30}{s.get('source_rows', 0):>8}{s.get('source_unique', 0):>8}"
+                f"{s.get('created', 0):>9}{s.get('updated', 0):>9}{s.get('rekeyed', 0):>9}{s.get('unchanged', 0):>8}"
+                f"{s.get('deactivated_legacy', 0):>8}{s.get('skipped', 0):>9}")
+        for lvl, s in stats.items():
+            for sample in s.get('skipped_samples', [])[:5]:
+                self.stdout.write(self.style.WARNING(f"  skipped [{lvl}] {sample}"))
+        for w in importer.warnings:
+            self.stdout.write(self.style.WARNING(f"  note: {w}"))
+        for e in importer.errors[:10]:
+            self.stdout.write(self.style.ERROR(f"  error: {e}"))
+        self.stdout.write(f"Status: {import_log.status}")
+
+    # --------------------------------------------------------------------------
+    # Import Handlers (bundled seed data / standardised CSV-JSON files)
     # --------------------------------------------------------------------------
 
     def _import_states(self, dir_path, stats):

@@ -36,10 +36,17 @@ class IsApprovedNGOOwner(permissions.BasePermission):
     def has_object_permission(self, request, view, obj):
         if not self.has_permission(request, view):
             return False
+        ngo = request.user.ngo_profile
+        if hasattr(obj, 'organization'):
+            return obj.organization == ngo
+        if hasattr(obj, 'project') and hasattr(obj.project, 'organization'):
+            return obj.project.organization == ngo
+        if hasattr(obj, 'milestone') and hasattr(obj.milestone, 'project') and hasattr(obj.milestone.project, 'organization'):
+            return obj.milestone.project.organization == ngo
         if hasattr(obj, 'ngo'):
-            return obj.ngo == request.user.ngo_profile
+            return obj.ngo == ngo
         if hasattr(obj, 'campaign') and hasattr(obj.campaign, 'ngo'):
-            return obj.campaign.ngo == request.user.ngo_profile
+            return obj.campaign.ngo == ngo
         if hasattr(obj, 'milestone') and hasattr(obj.milestone, 'campaign'):
-            return obj.milestone.campaign.ngo == request.user.ngo_profile
+            return obj.milestone.campaign.ngo == ngo
         return False

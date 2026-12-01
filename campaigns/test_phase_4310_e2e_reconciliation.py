@@ -15,8 +15,8 @@ from rest_framework import status
 
 from users.models import DonorProfile
 from ngo.models import NGOProfile, NGOLegalInfo, NGOAddress
+from projects.models import Project
 from campaigns.models import (
-    Campaign,
     MonetaryDonation,
     PaymentTransaction,
     TaxReceiptRecord,
@@ -148,22 +148,21 @@ class Phase4310E2EReconciliationTests(TestCase):
             is_active=True,
         )
 
-        # 6. Active Campaign under NGO 1
-        self.campaign = Campaign.objects.create(
-            ngo=self.ngo_profile_1,
-            created_by=self.ngo_user_1,
+        # 6. Active Project under NGO 1
+        self.project = Project.objects.create(
+            organization=self.ngo_profile_1,
+            posted_by=self.ngo_user_1,
             title='Rural Mobile Clinic 2026',
-            slug='rural-mobile-clinic-2026',
-            category='HEALTHCARE',
-            campaign_type='MONETARY',
-            short_description='Equipping mobile diagnostic clinics.',
-            description='Providing essential diagnostic tests to remote villages.',
-            target_amount=Decimal('500000.00'),
-            raised_amount=Decimal('0.00'),
-            start_date=timezone.now().date(),
-            end_date=timezone.now().date() + timezone.timedelta(days=90),
-            status='ACTIVE',
+            short_summary='Equipping mobile diagnostic clinics.',
+            description='Providing essential diagnostic tests to remote villages across district hospitals.',
+            category='HEALTH',
+            subcategory='PREVENTIVE_HEALTHCARE',
+            location_state='Maharashtra',
+            location_district='Pune',
+            estimated_cost=Decimal('500000.00'),
+            status=Project.Status.VERIFIED,
         )
+        self.campaign = self.project
 
         # Test PDF sample binaries
         self.sample_pdf_bytes = b"%PDF-1.4\n1 0 obj\n<< /Title (Official Form 10BE E2E Test) >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF"
@@ -210,7 +209,8 @@ class Phase4310E2EReconciliationTests(TestCase):
     def test_02_payment_verification_produces_success_and_immutable_receipt(self):
         """Step 2: Successful payment verification transitions donation to SUCCESS and generates TaxReceiptRecord."""
         donation = MonetaryDonation.objects.create(
-            campaign=self.campaign,
+            ngo=self.ngo_profile_1,
+            project=self.project,
             donor=self.donor_user,
             amount=Decimal('5000.00'),
             currency='INR',
@@ -273,7 +273,8 @@ class Phase4310E2EReconciliationTests(TestCase):
     def test_03_ngo_and_admin_form10bd_ledger_and_csv_export(self):
         """Step 3: Successful donation is accurately reflected in NGO & Admin Form 10BD ledgers and CSV export."""
         donation = MonetaryDonation.objects.create(
-            campaign=self.campaign,
+            ngo=self.ngo_profile_1,
+            project=self.project,
             donor=self.donor_user,
             amount=Decimal('7500.00'),
             currency='INR',
@@ -315,7 +316,8 @@ class Phase4310E2EReconciliationTests(TestCase):
     def test_04_ngo_uploads_form10be_and_triggers_post_commit_notification(self):
         """Step 4: NGO uploads official Form 10BE; post-commit notification sends clean email without PDF attachment."""
         donation = MonetaryDonation.objects.create(
-            campaign=self.campaign,
+            ngo=self.ngo_profile_1,
+            project=self.project,
             donor=self.donor_user,
             amount=Decimal('10000.00'),
             currency='INR',
@@ -360,7 +362,8 @@ class Phase4310E2EReconciliationTests(TestCase):
     def test_05_multi_tenant_idor_barriers_and_authenticated_download(self):
         """Step 5: Donor 1 and NGO 1 can retrieve Form 10BE; Donor 2 and NGO 2 are blocked by IDOR boundaries."""
         donation = MonetaryDonation.objects.create(
-            campaign=self.campaign,
+            ngo=self.ngo_profile_1,
+            project=self.project,
             donor=self.donor_user,
             amount=Decimal('4000.00'),
             currency='INR',
@@ -414,7 +417,8 @@ class Phase4310E2EReconciliationTests(TestCase):
     def test_06_form10be_idempotency_and_revision_handling(self):
         """Step 6: Identical upload is NO-OP (no email); revised upload updates certificate and sends revision notice."""
         donation = MonetaryDonation.objects.create(
-            campaign=self.campaign,
+            ngo=self.ngo_profile_1,
+            project=self.project,
             donor=self.donor_user,
             amount=Decimal('8000.00'),
             currency='INR',
@@ -460,7 +464,8 @@ class Phase4310E2EReconciliationTests(TestCase):
     def test_07_financial_and_receipt_immutability_invariants(self):
         """Step 7: All compliance and notification operations preserve financial data and receipt hash immutability."""
         donation = MonetaryDonation.objects.create(
-            campaign=self.campaign,
+            ngo=self.ngo_profile_1,
+            project=self.project,
             donor=self.donor_user,
             amount=Decimal('15000.00'),
             currency='INR',

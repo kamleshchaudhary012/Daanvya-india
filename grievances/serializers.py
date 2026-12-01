@@ -13,7 +13,8 @@ import os
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
-from campaigns.models import Campaign, MonetaryDonation
+from campaigns.models import MonetaryDonation
+from projects.models import Project
 from csr.models import CSRPartnership
 from ngo.models import NGOProfile
 from .models import (
@@ -188,8 +189,8 @@ class GrievanceTicketSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
     )
-    campaign = serializers.PrimaryKeyRelatedField(
-        queryset=Campaign.objects.all(),
+    project = serializers.PrimaryKeyRelatedField(
+        queryset=Project.objects.all(),
         required=False,
         allow_null=True,
     )
@@ -226,7 +227,7 @@ class GrievanceTicketSerializer(serializers.ModelSerializer):
             'priority',
             'status',
             'donation',
-            'campaign',
+            'project',
             'partnership',
             'target_ngo',
             'attachment',

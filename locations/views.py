@@ -231,7 +231,8 @@ class VillageListView(APIView):
         - district_name: District name
         - pincode: 6-digit postal pincode
         - q: search keyword
-        - limit: max records to return (default 100)
+        - limit: max records (default: unlimited when scoped to a taluka/GP, else 100;
+                 0 or 'all' disables the cap)
     """
     permission_classes = [AllowAny]
 
@@ -267,12 +268,24 @@ class VillageListView(APIView):
                 filter_q |= Q(lgd_code=int(q))
             queryset = queryset.filter(filter_q)
 
-        try:
-            limit = int(request.query_params.get('limit', 100))
-        except (ValueError, TypeError):
-            limit = 100
+        # When scoped to a single Taluka / Gram Panchayat, return the complete list
+        # (a single sub-district can contain well over 100 villages). An unscoped
+        # query keeps a safety cap. `limit=0` / `limit=all` always disables the cap.
+        scoped = bool(gram_panchayat_id or subdistrict_id or subdistrict_name)
+        raw_limit = str(request.query_params.get('limit', '')).strip().lower()
+        if raw_limit in ('0', 'all', 'none'):
+            limit = None
+        elif raw_limit:
+            try:
+                limit = max(int(raw_limit), 1)
+            except (ValueError, TypeError):
+                limit = None if scoped else 100
+        else:
+            limit = None if scoped else 100
 
-        serializer = VillageSerializer(queryset[:limit], many=True)
+        if limit is not None:
+            queryset = queryset[:limit]
+        serializer = VillageSerializer(queryset, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
@@ -284,6 +297,7 @@ class UrbanLocalBodyListView(APIView):
         - district_id: District primary key ID
         - district_code: District LGD code
         - district_name: District name
+        - state_id / state_code / state_name: State filter
         - ulb_type: MUNICIPAL_CORPORATION, MUNICIPALITY, etc.
         - q: search keyword
     """
@@ -293,7 +307,7 @@ class UrbanLocalBodyListView(APIView):
         queryset = UrbanLocalBody.objects.filter(is_active=True).select_related('district')
 
         district_id = request.query_params.get('district_id')
-        district_code = request.query_params.get('district_code')
+        district_code = request.query_params.get('district_code') or request.query_params.get('district_lgd_code')
         district_name = request.query_params.get('district_name')
 
         if district_id:
@@ -302,6 +316,16 @@ class UrbanLocalBodyListView(APIView):
             queryset = queryset.filter(district__lgd_code=district_code)
         elif district_name:
             queryset = queryset.filter(district__name__iexact=district_name.strip())
+
+        state_id = request.query_params.get('state_id')
+        state_code = request.query_params.get('state_code') or request.query_params.get('state_lgd_code')
+        state_name = request.query_params.get('state_name')
+        if state_id:
+            queryset = queryset.filter(district__state_id=state_id)
+        elif state_code:
+            queryset = queryset.filter(district__state__lgd_code=state_code)
+        elif state_name:
+            queryset = queryset.filter(district__state__name__iexact=state_name.strip())
 
         ulb_type = request.query_params.get('ulb_type')
         if ulb_type:

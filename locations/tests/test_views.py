@@ -230,3 +230,47 @@ class LocationAPITests(TestCase):
         self.assertEqual(data['counts']['states'], 2)
         self.assertEqual(data['counts']['districts'], 2)
         self.assertEqual(data['counts']['subdistricts'], 1)
+
+
+class LocationCompletenessAPITests(TestCase):
+    """Regression tests for the LGD completeness fixes (village cap, ULB state filters)."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.state = State.objects.create(lgd_code=24, name='Gujarat')
+        self.other_state = State.objects.create(lgd_code=10, name='Bihar')
+        self.district = District.objects.create(lgd_code=451, state=self.state, name='Mehsana')
+        self.other_district = District.objects.create(lgd_code=235, state=self.other_state, name='Aurangabad')
+        self.taluka = SubDistrict.objects.create(lgd_code=3759, district=self.district, name='Kadi')
+        Village.objects.bulk_create([
+            Village(lgd_code=600000 + i, district=self.district, subdistrict=self.taluka, name=f'Village {i:03d}')
+            for i in range(150)
+        ])
+        UrbanLocalBody.objects.create(lgd_code=251001, district=self.district, name='Kadi')
+        UrbanLocalBody.objects.create(lgd_code=251002, district=self.other_district, name='Aurangabad')
+
+    def test_village_list_returns_all_villages_for_taluka(self):
+        res = self.client.get(f'/api/v1/locations/villages/?subdistrict_id={self.taluka.id}')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(res.json()), 150)
+
+    def test_village_list_respects_explicit_limit_and_all(self):
+        res = self.client.get(f'/api/v1/locations/villages/?subdistrict_id={self.taluka.id}&limit=20')
+        self.assertEqual(len(res.json()), 20)
+        res_all = self.client.get(f'/api/v1/locations/villages/?district_id={self.district.id}&limit=all')
+        self.assertEqual(len(res_all.json()), 150)
+
+    def test_unscoped_village_list_keeps_safety_cap(self):
+        res = self.client.get('/api/v1/locations/villages/')
+        self.assertEqual(len(res.json()), 100)
+
+    def test_ulb_filter_by_state(self):
+        res = self.client.get(f'/api/v1/locations/urban-local-bodies/?state_id={self.state.id}')
+        self.assertEqual([u['name'] for u in res.json()], ['Kadi'])
+        res_name = self.client.get('/api/v1/locations/urban-local-bodies/?state_name=bihar')
+        self.assertEqual([u['name'] for u in res_name.json()], ['Aurangabad'])
+
+    def test_inactive_legacy_records_hidden(self):
+        District.objects.create(lgd_code=2000000001, state=self.state, name='Legacy Sample', is_active=False)
+        res = self.client.get(f'/api/v1/locations/districts/?state_id={self.state.id}')
+        self.assertEqual([d['name'] for d in res.json()], ['Mehsana'])

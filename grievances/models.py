@@ -16,7 +16,8 @@ from django.utils.translation import gettext_lazy as _
 class GrievanceCategory(models.TextChoices):
     DONATION_PAYMENT         = 'DONATION_PAYMENT', _('Donation & Payment')
     RECEIPT_80G              = 'RECEIPT_80G', _('80G Tax Receipt')
-    CAMPAIGN_FRAUD           = 'CAMPAIGN_FRAUD', _('Campaign Fraud / Misrepresentation')
+    PROJECT_DISPUTE          = 'PROJECT_DISPUTE', _('Project Dispute / Misrepresentation')
+    CAMPAIGN_FRAUD           = 'CAMPAIGN_FRAUD', _('Project / Cause Misrepresentation')
     CSR_PARTNERSHIP_DISPUTE  = 'CSR_PARTNERSHIP_DISPUTE', _('CSR Partnership Dispute')
     NGO_CONDUCT              = 'NGO_CONDUCT', _('NGO Conduct & Compliance')
     TECHNICAL_SUPPORT        = 'TECHNICAL_SUPPORT', _('Technical Support')
@@ -98,13 +99,13 @@ class GrievanceTicket(models.Model):
         related_name='grievance_tickets',
         help_text=_('Associated monetary donation record, if applicable.'),
     )
-    campaign = models.ForeignKey(
-        'campaigns.Campaign',
-        on_delete=models.PROTECT,
+    project = models.ForeignKey(
+        'projects.Project',
+        on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name='grievance_tickets',
-        help_text=_('Targeted campaign project, if applicable.'),
+        help_text=_('Targeted project, if applicable.'),
     )
     partnership = models.ForeignKey(
         'csr.CSRPartnership',

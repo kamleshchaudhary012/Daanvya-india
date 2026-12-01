@@ -191,7 +191,7 @@ class TaxReceiptService:
         if donation.status != MonetaryDonation.Status.SUCCESS:
             return TaxReceiptRecord.ReceiptType.STANDARD
 
-        ngo = donation.campaign.ngo
+        ngo = donation.ngo or (donation.project.ngo if donation.project else None)
         legal_info = getattr(ngo, 'legal_info', None)
 
         if not legal_info:
@@ -224,8 +224,9 @@ class TaxReceiptService:
                 existing.pdf_file.save(f"Receipt_{existing.receipt_number}.pdf", ContentFile(pdf_bytes), save=True)
             return existing
 
-        campaign = donation.campaign
-        ngo = campaign.ngo
+        ngo = donation.ngo or (donation.project.ngo if donation.project else None)
+        project = donation.project
+        purpose_title = project.title if project else (getattr(ngo, 'display_name', None) or getattr(ngo, 'legal_name', 'General Social Impact'))
         legal_info = getattr(ngo, 'legal_info', None)
         address = getattr(ngo, 'address', None)
         payment_tx = donation.transactions.filter(status=PaymentTransaction.Status.SUCCESS).first()
@@ -257,14 +258,14 @@ class TaxReceiptService:
                 donor_name_snapshot=donor_name,
                 donor_pan_masked_snapshot=pan_masked,
                 donor_email_snapshot=donation.donor.email,
-                ngo_legal_name_snapshot=ngo.legal_name or getattr(ngo, 'display_name', 'Non-Profit Trust'),
+                ngo_legal_name_snapshot=(ngo.legal_name if ngo else '') or getattr(ngo, 'display_name', 'Non-Profit Trust'),
                 ngo_pan_snapshot=legal_info.pan_number if legal_info else '',
                 ngo_80g_number_snapshot=legal_info.eighty_g_number if legal_info else '',
                 ngo_80g_validity_snapshot=legal_info.eighty_g_validity if legal_info else None,
                 ngo_12a_number_snapshot=legal_info.twelve_a_number if legal_info else '',
                 ngo_darpan_id_snapshot=legal_info.darpan_id if legal_info else '',
                 ngo_address_snapshot=address_str,
-                campaign_title_snapshot=campaign.title,
+                campaign_title_snapshot=purpose_title,
                 amount=donation.amount,
                 amount_in_words=amount_words,
                 payment_gateway_ref_snapshot=payment_tx.gateway_payment_id if payment_tx else '',
@@ -297,7 +298,7 @@ class TaxReceiptService:
         if isinstance(donation_or_id, (str, uuid.UUID)):
             try:
                 donation = MonetaryDonation.objects.select_related(
-                    'campaign', 'campaign__ngo', 'donor'
+                    'ngo', 'project', 'donor'
                 ).get(id=donation_or_id)
             except MonetaryDonation.DoesNotExist:
                 return {'success': False, 'message': 'Monetary donation not found.'}
@@ -751,9 +752,9 @@ def get_ngo_compliance_ledger_data(ngo_profile=None, financial_year_str=None, in
         paid_at__lte=end_dt,
     )
     if ngo_profile is not None:
-        qs = qs.filter(campaign__ngo=ngo_profile)
+        qs = qs.filter(ngo=ngo_profile)
 
-    qs = qs.select_related('campaign', 'campaign__ngo', 'campaign__ngo__legal_info', 'donor', 'donor__donor_profile', 'tax_receipt', 'form_10be').prefetch_related('transactions').order_by('paid_at', 'created_at')
+    qs = qs.select_related('ngo', 'ngo__legal_info', 'project', 'donor', 'donor__donor_profile', 'tax_receipt', 'form_10be').prefetch_related('transactions').order_by('paid_at', 'created_at')
 
     records = []
     total_amount = Decimal('0.00')
@@ -821,11 +822,12 @@ def get_ngo_compliance_ledger_data(ngo_profile=None, financial_year_str=None, in
         donor_entity_type_str = donor_profile.get_entity_type_display() if donor_profile else 'Individual'
 
         # NGO Legal Info
-        ngo_inst = d.campaign.ngo if d.campaign else None
+        ngo_inst = d.ngo or (d.project.ngo if d.project else None)
         ngo_legal = getattr(ngo_inst, 'legal_info', None) if ngo_inst else None
         ngo_name = ngo_inst.legal_name if ngo_inst and ngo_inst.legal_name else (ngo_inst.display_name if ngo_inst else '')
         ngo_pan = ngo_legal.pan_number if ngo_legal and ngo_legal.pan_number else ''
         ngo_80g_num = ngo_legal.eighty_g_number if ngo_legal and ngo_legal.eighty_g_number else ''
+        purpose_title = d.project.title if d.project else (ngo_inst.display_name if ngo_inst else 'General Social Impact')
 
         records.append({
             'serial_no': idx,
@@ -844,8 +846,9 @@ def get_ngo_compliance_ledger_data(ngo_profile=None, financial_year_str=None, in
             'amount': str(amount_val),
             'amount_display': f"₹{amount_val:,.2f}",
             'currency': d.currency or 'INR',
-            'campaign_id': str(d.campaign.id) if d.campaign else '',
-            'campaign_title': d.campaign.title if d.campaign else '',
+            'project_id': str(d.project.id) if d.project else '',
+            'campaign_id': str(d.project.id) if d.project else (str(d.ngo.id) if d.ngo else ''),
+            'campaign_title': purpose_title,
             'ngo_name': ngo_name,
             'ngo_pan': ngo_pan,
             'ngo_80g_number': ngo_80g_num,
@@ -991,7 +994,7 @@ class Form10BENotificationService:
         if isinstance(certificate_or_id, (str, uuid.UUID)):
             try:
                 cert = Form10BECertificate.objects.select_related(
-                    'donation', 'donation__donor', 'donation__campaign', 'donation__campaign__ngo', 'ngo'
+                    'donation', 'donation__donor', 'donation__ngo', 'donation__project', 'ngo'
                 ).get(id=certificate_or_id)
             except Form10BECertificate.DoesNotExist:
                 return {'success': False, 'message': 'Form 10BE certificate record not found.'}
@@ -1033,7 +1036,7 @@ class Form10BENotificationService:
         # 6. Extract non-sensitive metadata
         donor_name = getattr(donation.donor, 'full_name', '') or (donation.tax_receipt.donor_name_snapshot if hasattr(donation, 'tax_receipt') and donation.tax_receipt else '') or 'Generous Donor'
         ngo_name = getattr(cert.ngo, 'legal_name', '') or getattr(cert.ngo, 'display_name', '') or 'Non-Profit Partner'
-        campaign_title = getattr(donation.campaign, 'title', 'Campaign')
+        campaign_title = getattr(donation.project, 'title', None) or getattr(donation.ngo, 'display_name', 'General Social Impact')
         receipt_number = donation.receipt_number
         fy = cert.financial_year
         cert_number = cert.certificate_number

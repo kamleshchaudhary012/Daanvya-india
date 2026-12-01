@@ -15,8 +15,8 @@ from rest_framework import status
 
 from users.models import DonorProfile
 from ngo.models import NGOProfile, NGOLegalInfo, NGOAddress
+from projects.models import Project
 from campaigns.models import (
-    Campaign,
     MonetaryDonation,
     PaymentTransaction,
     TaxReceiptRecord,
@@ -126,29 +126,27 @@ class Phase439Form10BENotificationTests(TestCase):
             full_name='Compliance Officer',
         )
 
-        # 6. Campaign for NGO 1
-        today = timezone.now().date()
-        future = today + timezone.timedelta(days=30)
-        self.campaign_1 = Campaign.objects.create(
-            ngo=self.ngo_profile_1,
-            created_by=self.ngo_user_1,
+        # 6. Project for NGO 1
+        self.project_1 = Project.objects.create(
+            organization=self.ngo_profile_1,
+            posted_by=self.ngo_user_1,
             title='Education for Rural Children',
-            short_description='Providing scholarships and study supplies.',
-            description='Providing scholarships and study supplies.',
-            slug='education-rural-children-phase439',
-            campaign_type=Campaign.CampaignType.MONETARY,
-            target_amount=Decimal('500000.00'),
-            raised_amount=Decimal('50000.00'),
-            start_date=today,
-            end_date=future,
-            status=Campaign.Status.ACTIVE,
-            is_active=True,
+            short_summary='Providing scholarships and study supplies.',
+            description='Providing scholarships and study supplies across regional schools.',
+            category='EDUCATION',
+            subcategory='PRIMARY_SECONDARY_EDUCATION',
+            location_state='Maharashtra',
+            location_district='Pune',
+            estimated_cost=Decimal('500000.00'),
+            status=Project.Status.VERIFIED,
         )
+        self.campaign_1 = self.project_1
 
         # 7. Valid 80G Verified Donation
         self.donation_1 = MonetaryDonation.objects.create(
             donor=self.donor_user,
-            campaign=self.campaign_1,
+            ngo=self.ngo_profile_1,
+            project=self.project_1,
             amount=Decimal('5000.00'),
             currency='INR',
             pan_number='ABCDE1234F',
